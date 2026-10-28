@@ -1,0 +1,322 @@
+# One entry per real table. build_catalog() refuses to run if a table or column here is missing in the database
+# or a database column has no text here. Plain words and synonyms on purpose: the linker searches this text.
+# ---------------------------------------------------------------------------------------------------- MySQL (live)
+organizations:
+  description: >-
+    Customer organizations (customers, accounts, clients): schools, universities and employers. Master record of
+    the customer segment. Live OLTP table in MySQL.
+  columns:
+    id: Organization id (shared key across engines).
+    name: Organization name (customer name).
+    type: Customer segment of the organization, one of school (K-12), university, employer.
+    region: Sales region of the organization (NA, EMEA, APAC, LATAM).
+    country: Two letter country code of the organization.
+    created_at: Date the organization became a customer (joined, signed up).
+    is_active: 1 if the organization is still an active customer, 0 if churned.
+users:
+  description: >-
+    People in an organization: students (pupils, learners) and teachers at schools and universities, admins, and
+    candidates (job applicants who take employer screening tests). One row per person. Live OLTP table in MySQL.
+  columns:
+    id: User id (shared key across engines).
+    organization_id: Organization the user belongs to.
+    class_id: Class the student is enrolled in (NULL for staff, candidates).
+    role: Kind of user, one of student, teacher, admin, candidate (candidate = employer test taker).
+    name: Full name of the user.
+    email: Email address of the user.
+    created_at: Date the user signed up (registered).
+classes:
+  description: >-
+    School and university classes (class rooms, cohorts, courses) run by a teacher inside an organization,
+    with a grade level. Live OLTP table in MySQL.
+  columns:
+    id: Class id.
+    organization_id: Organization that runs the class.
+    name: Class name.
+    teacher_id: User id of the teacher in charge of the class.
+    grade_level: School grade of the class (NULL for universities).
+    created_at: Date the class was created.
+tests:
+  description: >-
+    Tests (exams, quizzes, assessments, screening tests) with subject, time limit and pass mark. Library tests
+    (is_library=1) are shared content owned by EduTest: their organization_id is NULL, and organizations use them
+    through content_licenses (PostgreSQL), so join content_licenses to find which organization may use a library
+    test. Organization-made tests have an organization_id. Live OLTP table in MySQL.
+  columns:
+    id: Test id (shared key across engines).
+    organization_id: Organization that owns the test. NULL for library tests (is_library=1); see content_licenses.
+    title: Test title.
+    subject: Subject of the test (for example Mathematics, Calculus, Programming, Coding).
+    created_by: User id of the author (NULL for library tests).
+    duration_min: Time limit of the test in minutes.
+    pass_mark: Score needed to pass, 0 to 100.
+    is_library: 1 if the test is a shared library test, 0 if made by the organization.
+    status: Publication status, published or archived.
+    created_at: Date the test was created.
+questions:
+  description: >-
+    Question bank: every question with subject, type, difficulty and discrimination rating (item statistics).
+    Live OLTP table in MySQL.
+  columns:
+    id: Question id.
+    subject: Subject of the question.
+    question_type: Kind of question, one of mcq (multiple choice), numeric, true_false.
+    difficulty: Difficulty rating of the question (higher is harder).
+    discrimination: How well the question separates strong and weak test takers.
+    created_at: Date the question was created.
+test_questions:
+  description: >-
+    Link table between tests and questions: which questions each test contains, their position and points.
+    Live OLTP table in MySQL.
+  columns:
+    test_id: Test id.
+    question_id: Question id.
+    position: Position of the question in the test.
+    points: Points the question is worth.
+test_assignments:
+  description: >-
+    Assignments: a test given (assigned, set, invited) to a user, with assigned date, due date and status
+    (pending, completed, expired). Live OLTP table in MySQL.
+  columns:
+    id: Assignment id.
+    test_id: Test that was assigned.
+    organization_id: Organization of the assigned user.
+    user_id: User who must take the test.
+    class_id: Class the assignment was made for (NULL for candidates).
+    assigned_date: Date the test was assigned.
+    due_date: Date the test is due.
+    status: Assignment status, one of pending (not taken), completed, expired (past due, never taken).
+attempts:
+  description: >-
+    Live test attempts (sittings, test runs) in MySQL, written the moment they happen: use for today, right now,
+    in progress, abandoned, and lookups of one attempt or one user. Holds completed, abandoned and in_progress
+    attempts with score and pass result. The warehouse table fact_attempt holds the same completed attempts one day
+    old; use fact_attempt for aggregates and trends.
+  columns:
+    id: Attempt id (shared key).
+    assignment_id: Assignment the attempt belongs to.
+    user_id: User who took the test.
+    test_id: Test taken.
+    organization_id: Organization of the user.
+    attempt_no: 1 for the first try, 2 or more for retakes.
+    status: Attempt status, one of completed, abandoned (left unfinished), in_progress (still running).
+    started_at: When the attempt started.
+    completed_at: When the attempt finished (NULL unless completed).
+    duration_sec: Time taken in seconds.
+    score: Score 0 to 100 (NULL unless completed).
+    passed: 1 if the score reached the pass mark, 0 if not (NULL unless completed).
+    proctored: 1 if the attempt was proctored (supervised online), else 0.
+responses:
+  description: >-
+    Live answers (responses) a test taker gave to each question in an attempt: correct or not and time spent.
+    Live OLTP table in MySQL, the biggest table. The warehouse copy fact_response is one day old; use it for
+    aggregates.
+  columns:
+    id: Response id.
+    attempt_id: Attempt the answer belongs to.
+    question_id: Question answered.
+    is_correct: 1 if the answer was correct, else 0.
+    time_spent_sec: Seconds spent on the question.
+# ---------------------------------------------------------------------------------------------------- PostgreSQL (live)
+plans:
+  description: >-
+    Subscription plans (price list, pricing tiers) with segment and list price per seat. Live table in PostgreSQL.
+  columns:
+    id: Plan id.
+    name: Plan name (School Basic, School Plus, Campus, University Enterprise, Hiring Starter, Hiring Growth, Hiring Enterprise).
+    segment: Customer segment the plan is sold to (school, university, employer).
+    price_per_seat: List price per seat per month in USD.
+contracts:
+  description: >-
+    Subscription contracts (deals, subscriptions, renewals) of an organization to a plan, with term, seats and
+    monthly recurring revenue (MRR). Cancelled contracts mean churn. Live table in PostgreSQL.
+  columns:
+    id: Contract id.
+    organization_id: Organization that holds the contract (shared key).
+    plan_id: Plan of the contract.
+    start_date: Contract start date.
+    end_date: Contract end date (renewal date).
+    term_months: Length of the contract in months.
+    seats: Number of seats (licensed users) in the contract.
+    mrr: Monthly recurring revenue of the contract in USD.
+    status: Contract status, one of active, expired, cancelled.
+    cancelled_at: Date the contract was cancelled (NULL unless cancelled).
+invoices:
+  description: >-
+    Invoices (bills) sent to organizations for their contracts, with invoice date, due date, amount and status
+    (paid, open, overdue, void). Live table in PostgreSQL. Money received is in payments.
+  columns:
+    id: Invoice id.
+    organization_id: Organization that was billed (shared key).
+    contract_id: Contract the invoice is for.
+    invoice_date: Date the invoice was issued.
+    due_date: Date payment is due.
+    amount: Invoice amount in USD.
+    currency: Currency code (USD).
+    status: Invoice status, one of paid, open, overdue, void.
+payments:
+  description: >-
+    Money movements on invoices (sales, revenue, takings, income received): kind payment is money received, kind
+    refund is money paid back (refund amounts are stored positive). Revenue is payments minus refunds. Live table in
+    PostgreSQL.
+  columns:
+    id: Payment id.
+    invoice_id: Invoice the payment is for.
+    organization_id: Organization that paid (shared key).
+    paid_at: Date the payment or refund happened.
+    amount: Amount in USD, always positive; kind says whether it is received or refunded.
+    method: Payment method, one of card, bank_transfer, po (purchase order).
+    kind: payment (money received) or refund (money paid back, subtract it).
+support_tickets:
+  description: >-
+    Customer support tickets (help desk, cases, complaints) raised by organizations, with category, priority,
+    channel, status, response time and customer satisfaction (CSAT). Live table in PostgreSQL.
+  columns:
+    id: Ticket id.
+    organization_id: Organization that raised the ticket (shared key).
+    user_id: User who raised the ticket (NULL if unknown).
+    created_at: When the ticket was opened.
+    resolved_at: When the ticket was resolved (NULL while open).
+    category: Ticket topic, one of billing, technical, content, proctoring, account.
+    priority: Ticket priority, one of low, normal, high, urgent.
+    channel: How the customer contacted support, one of email, chat, phone.
+    status: Ticket status, one of open, pending, resolved, closed.
+    first_response_minutes: Minutes until the first reply from support.
+    csat: Customer satisfaction score 1 to 5 (NULL if the customer did not answer).
+crm_accounts:
+  description: >-
+    CRM view of each customer account: customer success manager (CSM), lifecycle stage, health score, annual
+    recurring revenue (ARR), industry and renewal date. One row per organization. Live table in PostgreSQL.
+  columns:
+    id: CRM account id.
+    organization_id: Organization this account belongs to (shared key).
+    account_name: Account (customer) name.
+    segment: Customer segment copy used in CRM reports (school, university, employer).
+    region: Sales region copy used in CRM reports.
+    industry: Industry of the account (Education for schools and universities; employers have a real industry).
+    csm_id: Customer success manager id.
+    csm_name: Name of the customer success manager (CSM) who owns the account.
+    lifecycle_stage: Account stage, one of active, at_risk, churned.
+    health_score: Account health score 0 to 100 (higher is healthier).
+    arr: Annual recurring revenue of the account in USD (0 once churned).
+    renewal_date: Next contract renewal date (NULL once churned).
+    last_contact_date: Date of the last contact with the account.
+content_licenses:
+  description: >-
+    Licenses that let an organization use a shared library test (content licensing). The library test has no owner
+    organization in tests, so this table says which organization may use it. License type annual, perpetual or
+    per_seat, with fee. Live table in PostgreSQL.
+  columns:
+    id: License id.
+    organization_id: Organization that holds the license (shared key).
+    test_id: Library test that is licensed (shared key to tests).
+    license_type: License type, one of annual, perpetual, per_seat.
+    start_date: License start date.
+    end_date: License end date (NULL for perpetual licenses).
+    fee_usd: License fee in USD.
+    status: License status, one of active, expired.
+# ---------------------------------------------------------------------------------------------------- Redshift stand-in (daily)
+dim_date:
+  description: >-
+    Calendar and fiscal calendar lookup (date dimension). Join on date_key to turn a fact date_key into year, quarter,
+    month, weekday or fiscal year and fiscal quarter. The fiscal year starts on April 1: fiscal_year is the calendar
+    year in which it starts (FY2026 = 2026-04-01 to 2027-03-31) and fiscal_quarter 1 is April to June. Warehouse
+    table in Redshift.
+  columns:
+    date_key: Date as number YYYYMMDD (key used by all fact tables).
+    date: Calendar date.
+    year: Calendar year.
+    quarter: Calendar quarter 1 to 4.
+    month: Calendar month 1 to 12.
+    month_name: Name of the month.
+    day_of_month: Day of the month.
+    day_of_week: Day of the week, 1 is Monday.
+    day_name: Name of the weekday.
+    is_weekend: True on Saturday and Sunday.
+    fiscal_year: Fiscal year (starts April 1, named by the starting calendar year).
+    fiscal_quarter: Fiscal quarter 1 to 4 (1 is April to June).
+fact_attempt:
+  description: >-
+    Warehouse copy of completed test attempts, loaded nightly, so it is one day old (up to yesterday). Use it for
+    aggregates, trends, rates and averages (pass rate, average score, active test takers). It already carries
+    organization type, region and test subject. Contains completed attempts only. For today, right now, abandoned or
+    in progress attempts, or one attempt, use the live table attempts. Warehouse table in Redshift.
+  columns:
+    attempt_id: Attempt id (same as attempts.id).
+    date_key: Completion date as YYYYMMDD; join to dim_date.
+    organization_id: Organization of the user.
+    org_type: Customer segment of the organization (school, university, employer).
+    org_region: Region of the organization.
+    user_id: User who took the test (test taker).
+    test_id: Test taken.
+    test_subject: Subject of the test.
+    attempt_no: 1 for the first try, 2 or more for retakes.
+    started_at: When the attempt started.
+    completed_at: When the attempt finished.
+    duration_sec: Time taken in seconds.
+    num_questions: Number of questions in the test.
+    num_correct: Number of correct answers.
+    score: Score 0 to 100.
+    passed: True if the score reached the pass mark.
+    proctored: True if the attempt was proctored.
+fact_response:
+  description: >-
+    Warehouse copy of every answer (response) with question difficulty and subject, loaded nightly, one day old. Use
+    it for aggregates such as accuracy, time per question and hardest questions. For a single live attempt use
+    responses. Warehouse table in Redshift, the biggest table.
+  columns:
+    response_id: Response id.
+    attempt_id: Attempt the answer belongs to.
+    date_key: Date as YYYYMMDD; join to dim_date.
+    organization_id: Organization of the user.
+    org_type: Customer segment of the organization.
+    user_id: User who answered.
+    test_id: Test taken.
+    question_id: Question answered.
+    subject: Subject of the question.
+    question_difficulty: Difficulty rating of the question (higher is harder).
+    is_correct: True if the answer was correct.
+    time_spent_sec: Seconds spent on the question.
+daily_org_usage:
+  description: >-
+    Usage per organization per day (daily usage, activity): attempts started and completed, active users, average
+    score and minutes spent. Pre-aggregated, loaded nightly, one day old. Warehouse table in Redshift.
+  columns:
+    date_key: Day as YYYYMMDD (by attempt start date); join to dim_date.
+    organization_id: Organization.
+    org_type: Customer segment of the organization.
+    attempts_started: Attempts started that day.
+    attempts_completed: Attempts completed that day.
+    active_users: Distinct users who started an attempt that day.
+    avg_score: Average score of the completed attempts that day.
+    total_minutes: Minutes spent on completed attempts that day.
+proctoring_events:
+  description: >-
+    Proctoring (online supervision, cheating detection) events raised during proctored attempts, with type and
+    severity. Loaded nightly, one day old. Warehouse table in Redshift.
+  columns:
+    event_id: Event id.
+    attempt_id: Attempt the event happened in.
+    date_key: Date as YYYYMMDD; join to dim_date.
+    organization_id: Organization of the user.
+    user_id: User who was proctored.
+    test_id: Test taken.
+    event_time: When the event happened.
+    event_type: Event type, one of tab_switch, copy_paste, face_not_visible, multiple_faces, phone_detected.
+    severity: Event severity, one of low, medium, high.
+candidate_funnel:
+  description: >-
+    Hiring funnel (recruiting pipeline) of employer customers: one row per candidate invite with the furthest stage
+    reached (invited, started, completed, shortlisted, interviewed, offered, hired), score and hire date. Loaded
+    nightly, one day old. Warehouse table in Redshift.
+  columns:
+    id: Funnel row id.
+    organization_id: Employer organization that invited the candidate.
+    user_id: Candidate user id.
+    test_id: Screening test the candidate was invited to.
+    invited_at: Date the candidate was invited.
+    started_at: When the candidate started the test (NULL if never started).
+    completed_at: When the candidate finished the test (NULL if not finished).
+    score: Test score of the candidate (NULL if not finished).
+    stage: Furthest stage reached, one of invited, started, completed, shortlisted, interviewed, offered, hired.
+    hired_at: Date the candidate was hired (NULL if not hired).
