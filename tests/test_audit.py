@@ -58,3 +58,8 @@ def test_tamper_detected(tmp_path, tamper):
     con.commit()
     con.close()
     assert log.verify() is False
+
+
+def test_creates_missing_parent_folder(tmp_path):
+    log = AuditLog(str(tmp_path / "new" / "dir" / "audit.db"))
+    assert log.verify()

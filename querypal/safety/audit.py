@@ -1,6 +1,7 @@
 """Append-only audit log (spec 6.4 step 5). SQLite, each row hash chains the previous row hash."""
 import hashlib
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 
@@ -31,6 +32,7 @@ class AuditLog:
     # ship the latest hash to an external store if that threat matters.
     def __init__(self, path: str):
         self.path = path
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with self._connect() as con:
             con.executescript(SCHEMA)
 
