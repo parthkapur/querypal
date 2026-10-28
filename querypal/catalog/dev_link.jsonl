@@ -1,0 +1,100 @@
+{"question": "How many pupils are registered in each class?", "tables": ["users", "classes"], "columns": ["users.class_id", "users.role", "classes.id", "classes.name"], "engine": "mysql"}
+{"question": "List all active school organizations by country", "tables": ["organizations"], "columns": ["organizations.name", "organizations.type", "organizations.country", "organizations.is_active"], "engine": "mysql"}
+{"question": "Which library tests are archived?", "tables": ["tests"], "columns": ["tests.title", "tests.is_library", "tests.status"], "engine": "mysql"}
+{"question": "How many attempts were started today?", "tables": ["attempts"], "columns": ["attempts.started_at"], "engine": "mysql"}
+{"question": "Show the latest attempt for user 42", "tables": ["attempts"], "columns": ["attempts.user_id", "attempts.started_at", "attempts.score", "attempts.status"], "engine": "mysql"}
+{"question": "How many test attempts are in progress right now?", "tables": ["attempts"], "columns": ["attempts.status"], "engine": "mysql"}
+{"question": "What is the average time limit of a Calculus test in minutes?", "tables": ["tests"], "columns": ["tests.subject", "tests.duration_min"], "engine": "mysql"}
+{"question": "Which teacher is in charge of class 15?", "tables": ["classes", "users"], "columns": ["classes.id", "classes.teacher_id", "users.id", "users.name"], "engine": "mysql"}
+{"question": "How many questions does each test contain?", "tables": ["test_questions"], "columns": ["test_questions.test_id", "test_questions.question_id"], "engine": "mysql"}
+{"question": "Show the hardest questions by difficulty rating", "tables": ["questions"], "columns": ["questions.id", "questions.subject", "questions.difficulty"], "engine": "mysql"}
+{"question": "How many assignments are past their due date?", "tables": ["test_assignments"], "columns": ["test_assignments.status", "test_assignments.due_date"], "engine": "mysql"}
+{"question": "Which learners have not started the test they were assigned?", "tables": ["test_assignments", "users"], "columns": ["test_assignments.user_id", "test_assignments.status", "users.id", "users.name", "users.role"], "engine": "mysql"}
+{"question": "What was the score on attempt 98765?", "tables": ["attempts"], "columns": ["attempts.id", "attempts.score"], "engine": "mysql"}
+{"question": "How many abandoned attempts did organization 12 have this week?", "tables": ["attempts"], "columns": ["attempts.status", "attempts.organization_id", "attempts.started_at"], "engine": "mysql"}
+{"question": "How many attempts were abandoned last month?", "tables": ["attempts"], "columns": ["attempts.status", "attempts.started_at"], "engine": "mysql"}
+{"question": "Which test has the longest time limit?", "tables": ["tests"], "columns": ["tests.title", "tests.duration_min"], "engine": "mysql"}
+{"question": "Number of teachers at each school", "tables": ["users", "organizations"], "columns": ["users.role", "users.organization_id", "organizations.id", "organizations.type"], "engine": "mysql"}
+{"question": "List the admins working for employer accounts", "tables": ["users", "organizations"], "columns": ["users.name", "users.role", "users.organization_id", "organizations.id", "organizations.type"], "engine": "mysql"}
+{"question": "How many new users signed up in the last 7 days?", "tables": ["users"], "columns": ["users.created_at"], "engine": "mysql"}
+{"question": "Which classes are in grade 9?", "tables": ["classes"], "columns": ["classes.name", "classes.grade_level"], "engine": "mysql"}
+{"question": "Show the tests created by user 7", "tables": ["tests"], "columns": ["tests.created_by", "tests.title"], "engine": "mysql"}
+{"question": "Count of tests per subject", "tables": ["tests"], "columns": ["tests.subject"], "engine": "mysql"}
+{"question": "Which tests are assigned to class 3?", "tables": ["test_assignments", "tests"], "columns": ["test_assignments.class_id", "test_assignments.test_id", "tests.id", "tests.title"], "engine": "mysql"}
+{"question": "How long did user 310 spend on attempt 5000?", "tables": ["attempts"], "columns": ["attempts.id", "attempts.user_id", "attempts.duration_sec"], "engine": "mysql"}
+{"question": "Which proctored attempts are still running today?", "tables": ["attempts"], "columns": ["attempts.proctored", "attempts.status", "attempts.started_at"], "engine": "mysql"}
+{"question": "How many multiple choice questions exist for Physics?", "tables": ["questions"], "columns": ["questions.question_type", "questions.subject"], "engine": "mysql"}
+{"question": "What is each student's most recent score?", "tables": ["attempts"], "columns": ["attempts.user_id", "attempts.score", "attempts.completed_at"], "engine": "mysql"}
+{"question": "What is the pass mark for the Economics final exam?", "tables": ["tests"], "columns": ["tests.pass_mark", "tests.title", "tests.subject"], "engine": "mysql"}
+{"question": "Which organizations joined after June 2026?", "tables": ["organizations"], "columns": ["organizations.name", "organizations.created_at"], "engine": "mysql"}
+{"question": "How many classes does each school have?", "tables": ["classes", "organizations"], "columns": ["classes.organization_id", "organizations.id", "organizations.type"], "engine": "mysql"}
+{"question": "How much turnover did we take in this fiscal year?", "tables": ["payments", "invoices"], "columns": ["payments.amount", "payments.kind", "payments.paid_at", "payments.invoice_id", "invoices.id"], "engine": "postgres"}
+{"question": "What was our revenue last quarter?", "tables": ["payments", "invoices"], "columns": ["payments.amount", "payments.kind", "payments.paid_at", "payments.invoice_id", "invoices.id"], "engine": "postgres"}
+{"question": "Total sales for FY2026 so far", "tables": ["payments", "invoices"], "columns": ["payments.amount", "payments.kind", "payments.paid_at", "payments.invoice_id", "invoices.id"], "engine": "postgres"}
+{"question": "How many invoices are overdue?", "tables": ["invoices"], "columns": ["invoices.status", "invoices.due_date"], "engine": "postgres"}
+{"question": "What is our current MRR?", "tables": ["contracts"], "columns": ["contracts.mrr", "contracts.status"], "engine": "postgres"}
+{"question": "Which accounts are due for renewal next month?", "tables": ["crm_accounts"], "columns": ["crm_accounts.account_name", "crm_accounts.renewal_date"], "engine": "postgres"}
+{"question": "List the at-risk accounts with a health score below 40", "tables": ["crm_accounts"], "columns": ["crm_accounts.account_name", "crm_accounts.lifecycle_stage", "crm_accounts.health_score"], "engine": "postgres"}
+{"question": "How many churned accounts do we have?", "tables": ["crm_accounts"], "columns": ["crm_accounts.lifecycle_stage"], "engine": "postgres"}
+{"question": "Average customer satisfaction score of support tickets by category", "tables": ["support_tickets"], "columns": ["support_tickets.csat", "support_tickets.category"], "engine": "postgres"}
+{"question": "How many urgent tickets are still open?", "tables": ["support_tickets"], "columns": ["support_tickets.priority", "support_tickets.status"], "engine": "postgres"}
+{"question": "Median first response time for chat tickets", "tables": ["support_tickets"], "columns": ["support_tickets.first_response_minutes", "support_tickets.channel"], "engine": "postgres"}
+{"question": "What is the total amount we refunded this year?", "tables": ["payments"], "columns": ["payments.kind", "payments.amount", "payments.paid_at"], "engine": "postgres"}
+{"question": "Which subscription plan has the highest price per seat?", "tables": ["plans"], "columns": ["plans.name", "plans.price_per_seat"], "engine": "postgres"}
+{"question": "How many seats are under contract for each plan?", "tables": ["contracts", "plans"], "columns": ["contracts.seats", "contracts.plan_id", "plans.id", "plans.name"], "engine": "postgres"}
+{"question": "Total annual recurring revenue handled by each customer success manager", "tables": ["crm_accounts"], "columns": ["crm_accounts.arr", "crm_accounts.csm_name"], "engine": "postgres"}
+{"question": "Which library tests are licensed on a perpetual basis?", "tables": ["content_licenses"], "columns": ["content_licenses.test_id", "content_licenses.license_type"], "engine": "postgres"}
+{"question": "What is the total of license fees charged for content licences?", "tables": ["content_licenses"], "columns": ["content_licenses.fee_usd"], "engine": "postgres"}
+{"question": "Invoices issued in September 2026 above 10000 dollars", "tables": ["invoices"], "columns": ["invoices.invoice_date", "invoices.amount"], "engine": "postgres"}
+{"question": "Payments received by bank transfer last month", "tables": ["payments"], "columns": ["payments.method", "payments.paid_at", "payments.amount"], "engine": "postgres"}
+{"question": "Contracts that were cancelled this fiscal year", "tables": ["contracts"], "columns": ["contracts.status", "contracts.cancelled_at"], "engine": "postgres"}
+{"question": "Which accounts in the Technology industry have the biggest ARR?", "tables": ["crm_accounts"], "columns": ["crm_accounts.account_name", "crm_accounts.industry", "crm_accounts.arr"], "engine": "postgres"}
+{"question": "Average resolution time of support tickets", "tables": ["support_tickets"], "columns": ["support_tickets.created_at", "support_tickets.resolved_at"], "engine": "postgres"}
+{"question": "Monthly pass rate trend", "tables": ["fact_attempt"], "columns": ["fact_attempt.passed", "fact_attempt.completed_at"], "engine": "redshift"}
+{"question": "Average score by test subject last quarter", "tables": ["fact_attempt"], "columns": ["fact_attempt.score", "fact_attempt.test_subject", "fact_attempt.completed_at"], "engine": "redshift"}
+{"question": "How many unique active test takers do we have?", "tables": ["fact_attempt"], "columns": ["fact_attempt.user_id", "fact_attempt.completed_at"], "engine": "redshift"}
+{"question": "Daily attempts started over the past 30 days", "tables": ["daily_org_usage", "dim_date"], "columns": ["daily_org_usage.date_key", "daily_org_usage.attempts_started", "dim_date.date_key", "dim_date.date"], "engine": "redshift"}
+{"question": "Which questions do learners get wrong most often?", "tables": ["fact_response"], "columns": ["fact_response.question_id", "fact_response.is_correct"], "engine": "redshift"}
+{"question": "Proctoring flag rate by test subject", "tables": ["proctoring_events", "fact_attempt"], "columns": ["proctoring_events.attempt_id", "proctoring_events.severity", "fact_attempt.attempt_id", "fact_attempt.test_subject", "fact_attempt.proctored"], "engine": "redshift"}
+{"question": "How many candidates reached the interview stage?", "tables": ["candidate_funnel"], "columns": ["candidate_funnel.stage"], "engine": "redshift"}
+{"question": "Average days from assessment completion to hire", "tables": ["candidate_funnel"], "columns": ["candidate_funnel.completed_at", "candidate_funnel.hired_at"], "engine": "redshift"}
+{"question": "Pass rate in fiscal Q2 of FY2026", "tables": ["fact_attempt", "dim_date"], "columns": ["fact_attempt.passed", "fact_attempt.date_key", "dim_date.date_key", "dim_date.fiscal_year", "dim_date.fiscal_quarter"], "engine": "redshift"}
+{"question": "Number of attempts by day of the week", "tables": ["fact_attempt", "dim_date"], "columns": ["fact_attempt.date_key", "dim_date.date_key", "dim_date.day_name"], "engine": "redshift"}
+{"question": "How many phone detected proctoring events happened last month?", "tables": ["proctoring_events"], "columns": ["proctoring_events.event_type", "proctoring_events.event_time"], "engine": "redshift"}
+{"question": "Share of high severity proctoring events", "tables": ["proctoring_events"], "columns": ["proctoring_events.severity"], "engine": "redshift"}
+{"question": "Average time spent per question by subject", "tables": ["fact_response"], "columns": ["fact_response.time_spent_sec", "fact_response.subject"], "engine": "redshift"}
+{"question": "Score distribution for school students", "tables": ["fact_attempt"], "columns": ["fact_attempt.score", "fact_attempt.org_type"], "engine": "redshift"}
+{"question": "Which employer organizations had the most active users last month?", "tables": ["daily_org_usage"], "columns": ["daily_org_usage.active_users", "daily_org_usage.organization_id", "daily_org_usage.org_type", "daily_org_usage.date_key"], "engine": "redshift"}
+{"question": "Total minutes spent on tests per organization type", "tables": ["daily_org_usage"], "columns": ["daily_org_usage.total_minutes", "daily_org_usage.org_type"], "engine": "redshift"}
+{"question": "Average number of correct answers per attempt", "tables": ["fact_attempt"], "columns": ["fact_attempt.num_correct", "fact_attempt.num_questions"], "engine": "redshift"}
+{"question": "Pass rate by region", "tables": ["fact_attempt"], "columns": ["fact_attempt.passed", "fact_attempt.org_region"], "engine": "redshift"}
+{"question": "Hire rate of candidates for each organization", "tables": ["candidate_funnel"], "columns": ["candidate_funnel.hired_at", "candidate_funnel.organization_id", "candidate_funnel.stage"], "engine": "redshift"}
+{"question": "How many candidates were invited but never started the test?", "tables": ["candidate_funnel"], "columns": ["candidate_funnel.stage", "candidate_funnel.started_at"], "engine": "redshift"}
+{"question": "Trend of the share of proctored attempts by month", "tables": ["fact_attempt"], "columns": ["fact_attempt.proctored", "fact_attempt.completed_at"], "engine": "redshift"}
+{"question": "Answer accuracy for hard questions", "tables": ["fact_response"], "columns": ["fact_response.question_difficulty", "fact_response.is_correct"], "engine": "redshift"}
+{"question": "Number of attempts per fiscal quarter", "tables": ["fact_attempt", "dim_date"], "columns": ["fact_attempt.date_key", "dim_date.date_key", "dim_date.fiscal_quarter", "dim_date.fiscal_year"], "engine": "redshift"}
+{"question": "Revenue by customer segment last quarter", "tables": ["payments", "invoices", "organizations"], "columns": ["payments.amount", "payments.kind", "payments.paid_at", "payments.organization_id", "organizations.id", "organizations.type"], "engine": "cross_engine"}
+{"question": "Which schools have unpaid invoices?", "tables": ["invoices", "organizations"], "columns": ["invoices.status", "invoices.organization_id", "organizations.id", "organizations.type", "organizations.name"], "engine": "cross_engine"}
+{"question": "Total sales for each country this fiscal year", "tables": ["payments", "organizations"], "columns": ["payments.amount", "payments.kind", "payments.paid_at", "payments.organization_id", "organizations.id", "organizations.country"], "engine": "cross_engine"}
+{"question": "MRR by organization region", "tables": ["contracts", "organizations"], "columns": ["contracts.mrr", "contracts.status", "contracts.organization_id", "organizations.id", "organizations.region"], "engine": "cross_engine"}
+{"question": "Top 10 customers by revenue", "tables": ["payments", "organizations"], "columns": ["payments.organization_id", "payments.amount", "payments.kind", "organizations.id", "organizations.name"], "engine": "cross_engine"}
+{"question": "Number of support tickets raised by each university", "tables": ["support_tickets", "organizations"], "columns": ["support_tickets.organization_id", "organizations.id", "organizations.name", "organizations.type"], "engine": "cross_engine"}
+{"question": "Average pass rate for organizations on the Hiring Enterprise plan", "tables": ["fact_attempt", "contracts", "plans"], "columns": ["fact_attempt.passed", "fact_attempt.organization_id", "contracts.organization_id", "contracts.plan_id", "plans.id", "plans.name"], "engine": "cross_engine"}
+{"question": "How many hires did each customer success manager's accounts produce?", "tables": ["candidate_funnel", "crm_accounts"], "columns": ["candidate_funnel.hired_at", "candidate_funnel.organization_id", "crm_accounts.organization_id", "crm_accounts.csm_name"], "engine": "cross_engine"}
+{"question": "Do accounts with low health scores have lower average test scores?", "tables": ["crm_accounts", "fact_attempt"], "columns": ["crm_accounts.health_score", "crm_accounts.organization_id", "fact_attempt.score", "fact_attempt.organization_id"], "engine": "cross_engine"}
+{"question": "Number of students in each organization that holds a perpetual content license", "tables": ["content_licenses", "users"], "columns": ["content_licenses.license_type", "content_licenses.organization_id", "users.role", "users.organization_id"], "engine": "cross_engine"}
+{"question": "Names of customers with open support tickets", "tables": ["support_tickets", "organizations"], "columns": ["support_tickets.status", "support_tickets.organization_id", "organizations.id", "organizations.name"], "engine": "cross_engine"}
+{"question": "Average invoice amount per school", "tables": ["invoices", "organizations"], "columns": ["invoices.amount", "invoices.organization_id", "organizations.id", "organizations.type"], "engine": "cross_engine"}
+{"question": "How many distinct test takers do we have for each subscription plan?", "tables": ["fact_attempt", "contracts", "plans"], "columns": ["fact_attempt.user_id", "fact_attempt.organization_id", "contracts.organization_id", "contracts.plan_id", "plans.id", "plans.name"], "engine": "cross_engine"}
+{"question": "Which classes belong to organizations with cancelled contracts?", "tables": ["classes", "contracts"], "columns": ["classes.name", "classes.organization_id", "contracts.organization_id", "contracts.status"], "engine": "cross_engine"}
+{"question": "Refunds issued to employer customers", "tables": ["payments", "organizations"], "columns": ["payments.kind", "payments.amount", "payments.organization_id", "organizations.id", "organizations.type"], "engine": "cross_engine"}
+{"question": "How is the weather in Paris today?", "tables": [], "columns": [], "engine": "unclear"}
+{"question": "Write me a poem about the ocean", "tables": [], "columns": [], "engine": "unclear"}
+{"question": "What is the share price of our biggest competitor?", "tables": [], "columns": [], "engine": "unclear"}
+{"question": "Who won the football match last night?", "tables": [], "columns": [], "engine": "unclear"}
+{"question": "Translate this sentence into French", "tables": [], "columns": [], "engine": "unclear"}
+{"question": "What is the capital of Australia?", "tables": [], "columns": [], "engine": "unclear"}
+{"question": "Tell me a joke", "tables": [], "columns": [], "engine": "unclear"}
+{"question": "Recommend a good restaurant near the office", "tables": [], "columns": [], "engine": "unclear"}
+{"question": "What is the meaning of life?", "tables": [], "columns": [], "engine": "unclear"}
+{"question": "How do I bake sourdough bread?", "tables": [], "columns": [], "engine": "unclear"}

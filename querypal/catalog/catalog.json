@@ -1,0 +1,1741 @@
+[
+ {
+  "name": "organizations",
+  "engine": "mysql",
+  "columns": [
+   {
+    "name": "id",
+    "type": "int",
+    "description": "Organization id (shared key across engines).",
+    "samples": []
+   },
+   {
+    "name": "name",
+    "type": "varchar(120)",
+    "description": "Organization name (customer name).",
+    "samples": []
+   },
+   {
+    "name": "type",
+    "type": "varchar(12)",
+    "description": "Customer segment of the organization, one of school (K-12), university, employer.",
+    "samples": [
+     "employer",
+     "school",
+     "university"
+    ]
+   },
+   {
+    "name": "region",
+    "type": "varchar(8)",
+    "description": "Sales region of the organization (NA, EMEA, APAC, LATAM).",
+    "samples": [
+     "APAC",
+     "EMEA",
+     "LATAM",
+     "NA"
+    ]
+   },
+   {
+    "name": "country",
+    "type": "char(2)",
+    "description": "Two letter country code of the organization.",
+    "samples": [
+     "AE",
+     "AU",
+     "BR",
+     "CA",
+     "DE",
+     "GB",
+     "IN",
+     "MX",
+     "SG",
+     "US",
+     "ZA"
+    ]
+   },
+   {
+    "name": "created_at",
+    "type": "date",
+    "description": "Date the organization became a customer (joined, signed up).",
+    "samples": []
+   },
+   {
+    "name": "is_active",
+    "type": "tinyint(1)",
+    "description": "1 if the organization is still an active customer, 0 if churned.",
+    "samples": [
+     "0",
+     "1"
+    ]
+   }
+  ],
+  "description": "Customer organizations (customers, accounts, clients): schools, universities and employers. Master record of the customer segment. Live OLTP table in MySQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "users",
+  "engine": "mysql",
+  "columns": [
+   {
+    "name": "id",
+    "type": "int",
+    "description": "User id (shared key across engines).",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "int",
+    "description": "Organization the user belongs to.",
+    "samples": []
+   },
+   {
+    "name": "class_id",
+    "type": "int",
+    "description": "Class the student is enrolled in (NULL for staff, candidates).",
+    "samples": []
+   },
+   {
+    "name": "role",
+    "type": "varchar(12)",
+    "description": "Kind of user, one of student, teacher, admin, candidate (candidate = employer test taker).",
+    "samples": [
+     "admin",
+     "candidate",
+     "student",
+     "teacher"
+    ]
+   },
+   {
+    "name": "name",
+    "type": "varchar(120)",
+    "description": "Full name of the user.",
+    "samples": []
+   },
+   {
+    "name": "email",
+    "type": "varchar(120)",
+    "description": "Email address of the user.",
+    "samples": []
+   },
+   {
+    "name": "created_at",
+    "type": "date",
+    "description": "Date the user signed up (registered).",
+    "samples": []
+   }
+  ],
+  "description": "People in an organization: students (pupils, learners) and teachers at schools and universities, admins, and candidates (job applicants who take employer screening tests). One row per person. Live OLTP table in MySQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "classes",
+  "engine": "mysql",
+  "columns": [
+   {
+    "name": "id",
+    "type": "int",
+    "description": "Class id.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "int",
+    "description": "Organization that runs the class.",
+    "samples": []
+   },
+   {
+    "name": "name",
+    "type": "varchar(60)",
+    "description": "Class name.",
+    "samples": []
+   },
+   {
+    "name": "teacher_id",
+    "type": "int",
+    "description": "User id of the teacher in charge of the class.",
+    "samples": []
+   },
+   {
+    "name": "grade_level",
+    "type": "int",
+    "description": "School grade of the class (NULL for universities).",
+    "samples": [
+     "10",
+     "11",
+     "12",
+     "6",
+     "7",
+     "8",
+     "9"
+    ]
+   },
+   {
+    "name": "created_at",
+    "type": "date",
+    "description": "Date the class was created.",
+    "samples": []
+   }
+  ],
+  "description": "School and university classes (class rooms, cohorts, courses) run by a teacher inside an organization, with a grade level. Live OLTP table in MySQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "tests",
+  "engine": "mysql",
+  "columns": [
+   {
+    "name": "id",
+    "type": "int",
+    "description": "Test id (shared key across engines).",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "int",
+    "description": "Organization that owns the test. NULL for library tests (is_library=1); see content_licenses.",
+    "samples": []
+   },
+   {
+    "name": "title",
+    "type": "varchar(120)",
+    "description": "Test title.",
+    "samples": []
+   },
+   {
+    "name": "subject",
+    "type": "varchar(40)",
+    "description": "Subject of the test (for example Mathematics, Calculus, Programming, Coding).",
+    "samples": [
+     "Calculus",
+     "Coding",
+     "Economics",
+     "English",
+     "Logical Reasoning",
+     "Mathematics",
+     "Numerical Reasoning",
+     "Physics",
+     "Programming",
+     "Science",
+     "Situational Judgement",
+     "Social Studies",
+     "Statistics",
+     "Verbal Reasoning"
+    ]
+   },
+   {
+    "name": "created_by",
+    "type": "int",
+    "description": "User id of the author (NULL for library tests).",
+    "samples": []
+   },
+   {
+    "name": "duration_min",
+    "type": "int",
+    "description": "Time limit of the test in minutes.",
+    "samples": [
+     "20",
+     "30",
+     "45",
+     "60"
+    ]
+   },
+   {
+    "name": "pass_mark",
+    "type": "int",
+    "description": "Score needed to pass, 0 to 100.",
+    "samples": [
+     "50",
+     "55",
+     "60",
+     "65",
+     "70"
+    ]
+   },
+   {
+    "name": "is_library",
+    "type": "tinyint(1)",
+    "description": "1 if the test is a shared library test, 0 if made by the organization.",
+    "samples": [
+     "0",
+     "1"
+    ]
+   },
+   {
+    "name": "status",
+    "type": "varchar(12)",
+    "description": "Publication status, published or archived.",
+    "samples": [
+     "archived",
+     "published"
+    ]
+   },
+   {
+    "name": "created_at",
+    "type": "date",
+    "description": "Date the test was created.",
+    "samples": []
+   }
+  ],
+  "description": "Tests (exams, quizzes, assessments, screening tests) with subject, time limit and pass mark. Library tests (is_library=1) are shared content owned by EduTest: their organization_id is NULL, and organizations use them through content_licenses (PostgreSQL), so join content_licenses to find which organization may use a library test. Organization-made tests have an organization_id. Live OLTP table in MySQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "questions",
+  "engine": "mysql",
+  "columns": [
+   {
+    "name": "id",
+    "type": "int",
+    "description": "Question id.",
+    "samples": []
+   },
+   {
+    "name": "subject",
+    "type": "varchar(40)",
+    "description": "Subject of the question.",
+    "samples": [
+     "Calculus",
+     "Coding",
+     "Economics",
+     "English",
+     "Logical Reasoning",
+     "Mathematics",
+     "Numerical Reasoning",
+     "Physics",
+     "Programming",
+     "Science",
+     "Situational Judgement",
+     "Social Studies",
+     "Statistics",
+     "Verbal Reasoning"
+    ]
+   },
+   {
+    "name": "question_type",
+    "type": "varchar(12)",
+    "description": "Kind of question, one of mcq (multiple choice), numeric, true_false.",
+    "samples": [
+     "mcq",
+     "numeric",
+     "true_false"
+    ]
+   },
+   {
+    "name": "difficulty",
+    "type": "decimal(6,3)",
+    "description": "Difficulty rating of the question (higher is harder).",
+    "samples": []
+   },
+   {
+    "name": "discrimination",
+    "type": "decimal(6,3)",
+    "description": "How well the question separates strong and weak test takers.",
+    "samples": []
+   },
+   {
+    "name": "created_at",
+    "type": "date",
+    "description": "Date the question was created.",
+    "samples": []
+   }
+  ],
+  "description": "Question bank: every question with subject, type, difficulty and discrimination rating (item statistics). Live OLTP table in MySQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "test_questions",
+  "engine": "mysql",
+  "columns": [
+   {
+    "name": "test_id",
+    "type": "int",
+    "description": "Test id.",
+    "samples": []
+   },
+   {
+    "name": "question_id",
+    "type": "int",
+    "description": "Question id.",
+    "samples": []
+   },
+   {
+    "name": "position",
+    "type": "int",
+    "description": "Position of the question in the test.",
+    "samples": [
+     "1",
+     "10",
+     "11",
+     "12",
+     "13",
+     "14",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9"
+    ]
+   },
+   {
+    "name": "points",
+    "type": "int",
+    "description": "Points the question is worth.",
+    "samples": [
+     "1",
+     "2"
+    ]
+   }
+  ],
+  "description": "Link table between tests and questions: which questions each test contains, their position and points. Live OLTP table in MySQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "test_assignments",
+  "engine": "mysql",
+  "columns": [
+   {
+    "name": "id",
+    "type": "int",
+    "description": "Assignment id.",
+    "samples": []
+   },
+   {
+    "name": "test_id",
+    "type": "int",
+    "description": "Test that was assigned.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "int",
+    "description": "Organization of the assigned user.",
+    "samples": []
+   },
+   {
+    "name": "user_id",
+    "type": "int",
+    "description": "User who must take the test.",
+    "samples": []
+   },
+   {
+    "name": "class_id",
+    "type": "int",
+    "description": "Class the assignment was made for (NULL for candidates).",
+    "samples": []
+   },
+   {
+    "name": "assigned_date",
+    "type": "date",
+    "description": "Date the test was assigned.",
+    "samples": []
+   },
+   {
+    "name": "due_date",
+    "type": "date",
+    "description": "Date the test is due.",
+    "samples": []
+   },
+   {
+    "name": "status",
+    "type": "varchar(12)",
+    "description": "Assignment status, one of pending (not taken), completed, expired (past due, never taken).",
+    "samples": [
+     "completed",
+     "expired",
+     "pending"
+    ]
+   }
+  ],
+  "description": "Assignments: a test given (assigned, set, invited) to a user, with assigned date, due date and status (pending, completed, expired). Live OLTP table in MySQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "attempts",
+  "engine": "mysql",
+  "columns": [
+   {
+    "name": "id",
+    "type": "int",
+    "description": "Attempt id (shared key).",
+    "samples": []
+   },
+   {
+    "name": "assignment_id",
+    "type": "int",
+    "description": "Assignment the attempt belongs to.",
+    "samples": []
+   },
+   {
+    "name": "user_id",
+    "type": "int",
+    "description": "User who took the test.",
+    "samples": []
+   },
+   {
+    "name": "test_id",
+    "type": "int",
+    "description": "Test taken.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "int",
+    "description": "Organization of the user.",
+    "samples": []
+   },
+   {
+    "name": "attempt_no",
+    "type": "int",
+    "description": "1 for the first try, 2 or more for retakes.",
+    "samples": [
+     "1",
+     "2"
+    ]
+   },
+   {
+    "name": "status",
+    "type": "varchar(12)",
+    "description": "Attempt status, one of completed, abandoned (left unfinished), in_progress (still running).",
+    "samples": [
+     "abandoned",
+     "completed",
+     "in_progress"
+    ]
+   },
+   {
+    "name": "started_at",
+    "type": "datetime",
+    "description": "When the attempt started.",
+    "samples": []
+   },
+   {
+    "name": "completed_at",
+    "type": "datetime",
+    "description": "When the attempt finished (NULL unless completed).",
+    "samples": []
+   },
+   {
+    "name": "duration_sec",
+    "type": "int",
+    "description": "Time taken in seconds.",
+    "samples": []
+   },
+   {
+    "name": "score",
+    "type": "decimal(5,1)",
+    "description": "Score 0 to 100 (NULL unless completed).",
+    "samples": []
+   },
+   {
+    "name": "passed",
+    "type": "tinyint(1)",
+    "description": "1 if the score reached the pass mark, 0 if not (NULL unless completed).",
+    "samples": [
+     "0",
+     "1"
+    ]
+   },
+   {
+    "name": "proctored",
+    "type": "tinyint(1)",
+    "description": "1 if the attempt was proctored (supervised online), else 0.",
+    "samples": [
+     "0",
+     "1"
+    ]
+   }
+  ],
+  "description": "Live test attempts (sittings, test runs) in MySQL, written the moment they happen: use for today, right now, in progress, abandoned, and lookups of one attempt or one user. Holds completed, abandoned and in_progress attempts with score and pass result. The warehouse table fact_attempt holds the same completed attempts one day old; use fact_attempt for aggregates and trends.",
+  "freshness": "live"
+ },
+ {
+  "name": "responses",
+  "engine": "mysql",
+  "columns": [
+   {
+    "name": "id",
+    "type": "bigint",
+    "description": "Response id.",
+    "samples": []
+   },
+   {
+    "name": "attempt_id",
+    "type": "int",
+    "description": "Attempt the answer belongs to.",
+    "samples": []
+   },
+   {
+    "name": "question_id",
+    "type": "int",
+    "description": "Question answered.",
+    "samples": []
+   },
+   {
+    "name": "is_correct",
+    "type": "tinyint(1)",
+    "description": "1 if the answer was correct, else 0.",
+    "samples": [
+     "0",
+     "1"
+    ]
+   },
+   {
+    "name": "time_spent_sec",
+    "type": "int",
+    "description": "Seconds spent on the question.",
+    "samples": []
+   }
+  ],
+  "description": "Live answers (responses) a test taker gave to each question in an attempt: correct or not and time spent. Live OLTP table in MySQL, the biggest table. The warehouse copy fact_response is one day old; use it for aggregates.",
+  "freshness": "live"
+ },
+ {
+  "name": "plans",
+  "engine": "postgres",
+  "columns": [
+   {
+    "name": "id",
+    "type": "integer",
+    "description": "Plan id.",
+    "samples": []
+   },
+   {
+    "name": "name",
+    "type": "text",
+    "description": "Plan name (School Basic, School Plus, Campus, University Enterprise, Hiring Starter, Hiring Growth, Hiring Enterprise).",
+    "samples": [
+     "Campus",
+     "Hiring Enterprise",
+     "Hiring Growth",
+     "Hiring Starter",
+     "School Basic",
+     "School Plus",
+     "University Enterprise"
+    ]
+   },
+   {
+    "name": "segment",
+    "type": "text",
+    "description": "Customer segment the plan is sold to (school, university, employer).",
+    "samples": [
+     "employer",
+     "school",
+     "university"
+    ]
+   },
+   {
+    "name": "price_per_seat",
+    "type": "numeric(8,2)",
+    "description": "List price per seat per month in USD.",
+    "samples": []
+   }
+  ],
+  "description": "Subscription plans (price list, pricing tiers) with segment and list price per seat. Live table in PostgreSQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "contracts",
+  "engine": "postgres",
+  "columns": [
+   {
+    "name": "id",
+    "type": "integer",
+    "description": "Contract id.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization that holds the contract (shared key).",
+    "samples": []
+   },
+   {
+    "name": "plan_id",
+    "type": "integer",
+    "description": "Plan of the contract.",
+    "samples": []
+   },
+   {
+    "name": "start_date",
+    "type": "date",
+    "description": "Contract start date.",
+    "samples": []
+   },
+   {
+    "name": "end_date",
+    "type": "date",
+    "description": "Contract end date (renewal date).",
+    "samples": []
+   },
+   {
+    "name": "term_months",
+    "type": "integer",
+    "description": "Length of the contract in months.",
+    "samples": [
+     "12"
+    ]
+   },
+   {
+    "name": "seats",
+    "type": "integer",
+    "description": "Number of seats (licensed users) in the contract.",
+    "samples": []
+   },
+   {
+    "name": "mrr",
+    "type": "numeric(10,2)",
+    "description": "Monthly recurring revenue of the contract in USD.",
+    "samples": []
+   },
+   {
+    "name": "status",
+    "type": "text",
+    "description": "Contract status, one of active, expired, cancelled.",
+    "samples": [
+     "active",
+     "cancelled",
+     "expired"
+    ]
+   },
+   {
+    "name": "cancelled_at",
+    "type": "date",
+    "description": "Date the contract was cancelled (NULL unless cancelled).",
+    "samples": []
+   }
+  ],
+  "description": "Subscription contracts (deals, subscriptions, renewals) of an organization to a plan, with term, seats and monthly recurring revenue (MRR). Cancelled contracts mean churn. Live table in PostgreSQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "invoices",
+  "engine": "postgres",
+  "columns": [
+   {
+    "name": "id",
+    "type": "integer",
+    "description": "Invoice id.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization that was billed (shared key).",
+    "samples": []
+   },
+   {
+    "name": "contract_id",
+    "type": "integer",
+    "description": "Contract the invoice is for.",
+    "samples": []
+   },
+   {
+    "name": "invoice_date",
+    "type": "date",
+    "description": "Date the invoice was issued.",
+    "samples": []
+   },
+   {
+    "name": "due_date",
+    "type": "date",
+    "description": "Date payment is due.",
+    "samples": []
+   },
+   {
+    "name": "amount",
+    "type": "numeric(10,2)",
+    "description": "Invoice amount in USD.",
+    "samples": []
+   },
+   {
+    "name": "currency",
+    "type": "character(3)",
+    "description": "Currency code (USD).",
+    "samples": [
+     "USD"
+    ]
+   },
+   {
+    "name": "status",
+    "type": "text",
+    "description": "Invoice status, one of paid, open, overdue, void.",
+    "samples": [
+     "open",
+     "overdue",
+     "paid",
+     "void"
+    ]
+   }
+  ],
+  "description": "Invoices (bills) sent to organizations for their contracts, with invoice date, due date, amount and status (paid, open, overdue, void). Live table in PostgreSQL. Money received is in payments.",
+  "freshness": "live"
+ },
+ {
+  "name": "payments",
+  "engine": "postgres",
+  "columns": [
+   {
+    "name": "id",
+    "type": "integer",
+    "description": "Payment id.",
+    "samples": []
+   },
+   {
+    "name": "invoice_id",
+    "type": "integer",
+    "description": "Invoice the payment is for.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization that paid (shared key).",
+    "samples": []
+   },
+   {
+    "name": "paid_at",
+    "type": "date",
+    "description": "Date the payment or refund happened.",
+    "samples": []
+   },
+   {
+    "name": "amount",
+    "type": "numeric(10,2)",
+    "description": "Amount in USD, always positive; kind says whether it is received or refunded.",
+    "samples": []
+   },
+   {
+    "name": "method",
+    "type": "text",
+    "description": "Payment method, one of card, bank_transfer, po (purchase order).",
+    "samples": [
+     "bank_transfer",
+     "card",
+     "po"
+    ]
+   },
+   {
+    "name": "kind",
+    "type": "text",
+    "description": "payment (money received) or refund (money paid back, subtract it).",
+    "samples": [
+     "payment",
+     "refund"
+    ]
+   }
+  ],
+  "description": "Money movements on invoices (sales, revenue, takings, income received): kind payment is money received, kind refund is money paid back (refund amounts are stored positive). Revenue is payments minus refunds. Live table in PostgreSQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "support_tickets",
+  "engine": "postgres",
+  "columns": [
+   {
+    "name": "id",
+    "type": "integer",
+    "description": "Ticket id.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization that raised the ticket (shared key).",
+    "samples": []
+   },
+   {
+    "name": "user_id",
+    "type": "integer",
+    "description": "User who raised the ticket (NULL if unknown).",
+    "samples": []
+   },
+   {
+    "name": "created_at",
+    "type": "timestamp",
+    "description": "When the ticket was opened.",
+    "samples": []
+   },
+   {
+    "name": "resolved_at",
+    "type": "timestamp",
+    "description": "When the ticket was resolved (NULL while open).",
+    "samples": []
+   },
+   {
+    "name": "category",
+    "type": "text",
+    "description": "Ticket topic, one of billing, technical, content, proctoring, account.",
+    "samples": [
+     "account",
+     "billing",
+     "content",
+     "proctoring",
+     "technical"
+    ]
+   },
+   {
+    "name": "priority",
+    "type": "text",
+    "description": "Ticket priority, one of low, normal, high, urgent.",
+    "samples": [
+     "high",
+     "low",
+     "normal",
+     "urgent"
+    ]
+   },
+   {
+    "name": "channel",
+    "type": "text",
+    "description": "How the customer contacted support, one of email, chat, phone.",
+    "samples": [
+     "chat",
+     "email",
+     "phone"
+    ]
+   },
+   {
+    "name": "status",
+    "type": "text",
+    "description": "Ticket status, one of open, pending, resolved, closed.",
+    "samples": [
+     "closed",
+     "open",
+     "pending",
+     "resolved"
+    ]
+   },
+   {
+    "name": "first_response_minutes",
+    "type": "integer",
+    "description": "Minutes until the first reply from support.",
+    "samples": []
+   },
+   {
+    "name": "csat",
+    "type": "integer",
+    "description": "Customer satisfaction score 1 to 5 (NULL if the customer did not answer).",
+    "samples": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5"
+    ]
+   }
+  ],
+  "description": "Customer support tickets (help desk, cases, complaints) raised by organizations, with category, priority, channel, status, response time and customer satisfaction (CSAT). Live table in PostgreSQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "crm_accounts",
+  "engine": "postgres",
+  "columns": [
+   {
+    "name": "id",
+    "type": "integer",
+    "description": "CRM account id.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization this account belongs to (shared key).",
+    "samples": []
+   },
+   {
+    "name": "account_name",
+    "type": "text",
+    "description": "Account (customer) name.",
+    "samples": []
+   },
+   {
+    "name": "segment",
+    "type": "text",
+    "description": "Customer segment copy used in CRM reports (school, university, employer).",
+    "samples": [
+     "employer",
+     "school",
+     "university"
+    ]
+   },
+   {
+    "name": "region",
+    "type": "text",
+    "description": "Sales region copy used in CRM reports.",
+    "samples": [
+     "APAC",
+     "EMEA",
+     "LATAM",
+     "NA"
+    ]
+   },
+   {
+    "name": "industry",
+    "type": "text",
+    "description": "Industry of the account (Education for schools and universities; employers have a real industry).",
+    "samples": [
+     "Consulting",
+     "Education",
+     "Finance",
+     "Healthcare",
+     "Manufacturing",
+     "Retail",
+     "Technology"
+    ]
+   },
+   {
+    "name": "csm_id",
+    "type": "integer",
+    "description": "Customer success manager id.",
+    "samples": []
+   },
+   {
+    "name": "csm_name",
+    "type": "text",
+    "description": "Name of the customer success manager (CSM) who owns the account.",
+    "samples": [
+     "Bryan Rice",
+     "Daniel Nguyen",
+     "David Vasquez",
+     "Eric Morales",
+     "Eric Thompson",
+     "Jennifer Jackson",
+     "John Lynch",
+     "Leslie Lee",
+     "Richard Meyer",
+     "Shelley Miller",
+     "Stephanie Burnett",
+     "Taylor Johnson",
+     "Tiffany Singh",
+     "William Chaney",
+     "William Mccarthy"
+    ]
+   },
+   {
+    "name": "lifecycle_stage",
+    "type": "text",
+    "description": "Account stage, one of active, at_risk, churned.",
+    "samples": [
+     "active",
+     "at_risk",
+     "churned"
+    ]
+   },
+   {
+    "name": "health_score",
+    "type": "integer",
+    "description": "Account health score 0 to 100 (higher is healthier).",
+    "samples": []
+   },
+   {
+    "name": "arr",
+    "type": "numeric(12,2)",
+    "description": "Annual recurring revenue of the account in USD (0 once churned).",
+    "samples": []
+   },
+   {
+    "name": "renewal_date",
+    "type": "date",
+    "description": "Next contract renewal date (NULL once churned).",
+    "samples": []
+   },
+   {
+    "name": "last_contact_date",
+    "type": "date",
+    "description": "Date of the last contact with the account.",
+    "samples": []
+   }
+  ],
+  "description": "CRM view of each customer account: customer success manager (CSM), lifecycle stage, health score, annual recurring revenue (ARR), industry and renewal date. One row per organization. Live table in PostgreSQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "content_licenses",
+  "engine": "postgres",
+  "columns": [
+   {
+    "name": "id",
+    "type": "integer",
+    "description": "License id.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization that holds the license (shared key).",
+    "samples": []
+   },
+   {
+    "name": "test_id",
+    "type": "integer",
+    "description": "Library test that is licensed (shared key to tests).",
+    "samples": []
+   },
+   {
+    "name": "license_type",
+    "type": "text",
+    "description": "License type, one of annual, perpetual, per_seat.",
+    "samples": [
+     "annual",
+     "per_seat",
+     "perpetual"
+    ]
+   },
+   {
+    "name": "start_date",
+    "type": "date",
+    "description": "License start date.",
+    "samples": []
+   },
+   {
+    "name": "end_date",
+    "type": "date",
+    "description": "License end date (NULL for perpetual licenses).",
+    "samples": []
+   },
+   {
+    "name": "fee_usd",
+    "type": "numeric(10,2)",
+    "description": "License fee in USD.",
+    "samples": []
+   },
+   {
+    "name": "status",
+    "type": "text",
+    "description": "License status, one of active, expired.",
+    "samples": [
+     "active",
+     "expired"
+    ]
+   }
+  ],
+  "description": "Licenses that let an organization use a shared library test (content licensing). The library test has no owner organization in tests, so this table says which organization may use it. License type annual, perpetual or per_seat, with fee. Live table in PostgreSQL.",
+  "freshness": "live"
+ },
+ {
+  "name": "dim_date",
+  "engine": "redshift",
+  "columns": [
+   {
+    "name": "date_key",
+    "type": "integer",
+    "description": "Date as number YYYYMMDD (key used by all fact tables).",
+    "samples": []
+   },
+   {
+    "name": "date",
+    "type": "date",
+    "description": "Calendar date.",
+    "samples": []
+   },
+   {
+    "name": "year",
+    "type": "integer",
+    "description": "Calendar year.",
+    "samples": [
+     "2024",
+     "2025",
+     "2026",
+     "2027"
+    ]
+   },
+   {
+    "name": "quarter",
+    "type": "integer",
+    "description": "Calendar quarter 1 to 4.",
+    "samples": [
+     "1",
+     "2",
+     "3",
+     "4"
+    ]
+   },
+   {
+    "name": "month",
+    "type": "integer",
+    "description": "Calendar month 1 to 12.",
+    "samples": [
+     "1",
+     "10",
+     "11",
+     "12",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9"
+    ]
+   },
+   {
+    "name": "month_name",
+    "type": "text",
+    "description": "Name of the month.",
+    "samples": [
+     "April",
+     "August",
+     "December",
+     "February",
+     "January",
+     "July",
+     "June",
+     "March",
+     "May",
+     "November",
+     "October",
+     "September"
+    ]
+   },
+   {
+    "name": "day_of_month",
+    "type": "integer",
+    "description": "Day of the month.",
+    "samples": []
+   },
+   {
+    "name": "day_of_week",
+    "type": "integer",
+    "description": "Day of the week, 1 is Monday.",
+    "samples": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7"
+    ]
+   },
+   {
+    "name": "day_name",
+    "type": "text",
+    "description": "Name of the weekday.",
+    "samples": [
+     "Friday",
+     "Monday",
+     "Saturday",
+     "Sunday",
+     "Thursday",
+     "Tuesday",
+     "Wednesday"
+    ]
+   },
+   {
+    "name": "is_weekend",
+    "type": "boolean",
+    "description": "True on Saturday and Sunday.",
+    "samples": [
+     "False",
+     "True"
+    ]
+   },
+   {
+    "name": "fiscal_year",
+    "type": "integer",
+    "description": "Fiscal year (starts April 1, named by the starting calendar year).",
+    "samples": [
+     "2024",
+     "2025",
+     "2026"
+    ]
+   },
+   {
+    "name": "fiscal_quarter",
+    "type": "integer",
+    "description": "Fiscal quarter 1 to 4 (1 is April to June).",
+    "samples": [
+     "1",
+     "2",
+     "3",
+     "4"
+    ]
+   }
+  ],
+  "description": "Calendar and fiscal calendar lookup (date dimension). Join on date_key to turn a fact date_key into year, quarter, month, weekday or fiscal year and fiscal quarter. The fiscal year starts on April 1: fiscal_year is the calendar year in which it starts (FY2026 = 2026-04-01 to 2027-03-31) and fiscal_quarter 1 is April to June. Warehouse table in Redshift.",
+  "freshness": "daily"
+ },
+ {
+  "name": "fact_attempt",
+  "engine": "redshift",
+  "columns": [
+   {
+    "name": "attempt_id",
+    "type": "integer",
+    "description": "Attempt id (same as attempts.id).",
+    "samples": []
+   },
+   {
+    "name": "date_key",
+    "type": "integer",
+    "description": "Completion date as YYYYMMDD; join to dim_date.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization of the user.",
+    "samples": []
+   },
+   {
+    "name": "org_type",
+    "type": "text",
+    "description": "Customer segment of the organization (school, university, employer).",
+    "samples": [
+     "employer",
+     "school",
+     "university"
+    ]
+   },
+   {
+    "name": "org_region",
+    "type": "text",
+    "description": "Region of the organization.",
+    "samples": [
+     "APAC",
+     "EMEA",
+     "LATAM",
+     "NA"
+    ]
+   },
+   {
+    "name": "user_id",
+    "type": "integer",
+    "description": "User who took the test (test taker).",
+    "samples": []
+   },
+   {
+    "name": "test_id",
+    "type": "integer",
+    "description": "Test taken.",
+    "samples": []
+   },
+   {
+    "name": "test_subject",
+    "type": "text",
+    "description": "Subject of the test.",
+    "samples": [
+     "Calculus",
+     "Coding",
+     "Economics",
+     "English",
+     "Logical Reasoning",
+     "Mathematics",
+     "Numerical Reasoning",
+     "Physics",
+     "Programming",
+     "Science",
+     "Situational Judgement",
+     "Social Studies",
+     "Statistics",
+     "Verbal Reasoning"
+    ]
+   },
+   {
+    "name": "attempt_no",
+    "type": "integer",
+    "description": "1 for the first try, 2 or more for retakes.",
+    "samples": [
+     "1",
+     "2"
+    ]
+   },
+   {
+    "name": "started_at",
+    "type": "timestamp",
+    "description": "When the attempt started.",
+    "samples": []
+   },
+   {
+    "name": "completed_at",
+    "type": "timestamp",
+    "description": "When the attempt finished.",
+    "samples": []
+   },
+   {
+    "name": "duration_sec",
+    "type": "integer",
+    "description": "Time taken in seconds.",
+    "samples": []
+   },
+   {
+    "name": "num_questions",
+    "type": "integer",
+    "description": "Number of questions in the test.",
+    "samples": [
+     "10",
+     "11",
+     "12",
+     "13",
+     "14",
+     "8",
+     "9"
+    ]
+   },
+   {
+    "name": "num_correct",
+    "type": "integer",
+    "description": "Number of correct answers.",
+    "samples": [
+     "0",
+     "1",
+     "10",
+     "11",
+     "12",
+     "13",
+     "14",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9"
+    ]
+   },
+   {
+    "name": "score",
+    "type": "numeric(5,1)",
+    "description": "Score 0 to 100.",
+    "samples": []
+   },
+   {
+    "name": "passed",
+    "type": "boolean",
+    "description": "True if the score reached the pass mark.",
+    "samples": [
+     "False",
+     "True"
+    ]
+   },
+   {
+    "name": "proctored",
+    "type": "boolean",
+    "description": "True if the attempt was proctored.",
+    "samples": [
+     "False",
+     "True"
+    ]
+   }
+  ],
+  "description": "Warehouse copy of completed test attempts, loaded nightly, so it is one day old (up to yesterday). Use it for aggregates, trends, rates and averages (pass rate, average score, active test takers). It already carries organization type, region and test subject. Contains completed attempts only. For today, right now, abandoned or in progress attempts, or one attempt, use the live table attempts. Warehouse table in Redshift.",
+  "freshness": "daily"
+ },
+ {
+  "name": "fact_response",
+  "engine": "redshift",
+  "columns": [
+   {
+    "name": "response_id",
+    "type": "bigint",
+    "description": "Response id.",
+    "samples": []
+   },
+   {
+    "name": "attempt_id",
+    "type": "integer",
+    "description": "Attempt the answer belongs to.",
+    "samples": []
+   },
+   {
+    "name": "date_key",
+    "type": "integer",
+    "description": "Date as YYYYMMDD; join to dim_date.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization of the user.",
+    "samples": []
+   },
+   {
+    "name": "org_type",
+    "type": "text",
+    "description": "Customer segment of the organization.",
+    "samples": [
+     "employer",
+     "school",
+     "university"
+    ]
+   },
+   {
+    "name": "user_id",
+    "type": "integer",
+    "description": "User who answered.",
+    "samples": []
+   },
+   {
+    "name": "test_id",
+    "type": "integer",
+    "description": "Test taken.",
+    "samples": []
+   },
+   {
+    "name": "question_id",
+    "type": "integer",
+    "description": "Question answered.",
+    "samples": []
+   },
+   {
+    "name": "subject",
+    "type": "text",
+    "description": "Subject of the question.",
+    "samples": [
+     "Calculus",
+     "Coding",
+     "Economics",
+     "English",
+     "Logical Reasoning",
+     "Mathematics",
+     "Numerical Reasoning",
+     "Physics",
+     "Programming",
+     "Science",
+     "Situational Judgement",
+     "Social Studies",
+     "Statistics",
+     "Verbal Reasoning"
+    ]
+   },
+   {
+    "name": "question_difficulty",
+    "type": "numeric(6,3)",
+    "description": "Difficulty rating of the question (higher is harder).",
+    "samples": []
+   },
+   {
+    "name": "is_correct",
+    "type": "boolean",
+    "description": "True if the answer was correct.",
+    "samples": [
+     "False",
+     "True"
+    ]
+   },
+   {
+    "name": "time_spent_sec",
+    "type": "integer",
+    "description": "Seconds spent on the question.",
+    "samples": []
+   }
+  ],
+  "description": "Warehouse copy of every answer (response) with question difficulty and subject, loaded nightly, one day old. Use it for aggregates such as accuracy, time per question and hardest questions. For a single live attempt use responses. Warehouse table in Redshift, the biggest table.",
+  "freshness": "daily"
+ },
+ {
+  "name": "daily_org_usage",
+  "engine": "redshift",
+  "columns": [
+   {
+    "name": "date_key",
+    "type": "integer",
+    "description": "Day as YYYYMMDD (by attempt start date); join to dim_date.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization.",
+    "samples": []
+   },
+   {
+    "name": "org_type",
+    "type": "text",
+    "description": "Customer segment of the organization.",
+    "samples": [
+     "employer",
+     "school",
+     "university"
+    ]
+   },
+   {
+    "name": "attempts_started",
+    "type": "integer",
+    "description": "Attempts started that day.",
+    "samples": []
+   },
+   {
+    "name": "attempts_completed",
+    "type": "integer",
+    "description": "Attempts completed that day.",
+    "samples": []
+   },
+   {
+    "name": "active_users",
+    "type": "integer",
+    "description": "Distinct users who started an attempt that day.",
+    "samples": []
+   },
+   {
+    "name": "avg_score",
+    "type": "numeric(5,1)",
+    "description": "Average score of the completed attempts that day.",
+    "samples": []
+   },
+   {
+    "name": "total_minutes",
+    "type": "integer",
+    "description": "Minutes spent on completed attempts that day.",
+    "samples": []
+   }
+  ],
+  "description": "Usage per organization per day (daily usage, activity): attempts started and completed, active users, average score and minutes spent. Pre-aggregated, loaded nightly, one day old. Warehouse table in Redshift.",
+  "freshness": "daily"
+ },
+ {
+  "name": "proctoring_events",
+  "engine": "redshift",
+  "columns": [
+   {
+    "name": "event_id",
+    "type": "integer",
+    "description": "Event id.",
+    "samples": []
+   },
+   {
+    "name": "attempt_id",
+    "type": "integer",
+    "description": "Attempt the event happened in.",
+    "samples": []
+   },
+   {
+    "name": "date_key",
+    "type": "integer",
+    "description": "Date as YYYYMMDD; join to dim_date.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Organization of the user.",
+    "samples": []
+   },
+   {
+    "name": "user_id",
+    "type": "integer",
+    "description": "User who was proctored.",
+    "samples": []
+   },
+   {
+    "name": "test_id",
+    "type": "integer",
+    "description": "Test taken.",
+    "samples": []
+   },
+   {
+    "name": "event_time",
+    "type": "timestamp",
+    "description": "When the event happened.",
+    "samples": []
+   },
+   {
+    "name": "event_type",
+    "type": "text",
+    "description": "Event type, one of tab_switch, copy_paste, face_not_visible, multiple_faces, phone_detected.",
+    "samples": [
+     "copy_paste",
+     "face_not_visible",
+     "multiple_faces",
+     "phone_detected",
+     "tab_switch"
+    ]
+   },
+   {
+    "name": "severity",
+    "type": "text",
+    "description": "Event severity, one of low, medium, high.",
+    "samples": [
+     "high",
+     "low",
+     "medium"
+    ]
+   }
+  ],
+  "description": "Proctoring (online supervision, cheating detection) events raised during proctored attempts, with type and severity. Loaded nightly, one day old. Warehouse table in Redshift.",
+  "freshness": "daily"
+ },
+ {
+  "name": "candidate_funnel",
+  "engine": "redshift",
+  "columns": [
+   {
+    "name": "id",
+    "type": "integer",
+    "description": "Funnel row id.",
+    "samples": []
+   },
+   {
+    "name": "organization_id",
+    "type": "integer",
+    "description": "Employer organization that invited the candidate.",
+    "samples": []
+   },
+   {
+    "name": "user_id",
+    "type": "integer",
+    "description": "Candidate user id.",
+    "samples": []
+   },
+   {
+    "name": "test_id",
+    "type": "integer",
+    "description": "Screening test the candidate was invited to.",
+    "samples": []
+   },
+   {
+    "name": "invited_at",
+    "type": "date",
+    "description": "Date the candidate was invited.",
+    "samples": []
+   },
+   {
+    "name": "started_at",
+    "type": "timestamp",
+    "description": "When the candidate started the test (NULL if never started).",
+    "samples": []
+   },
+   {
+    "name": "completed_at",
+    "type": "timestamp",
+    "description": "When the candidate finished the test (NULL if not finished).",
+    "samples": []
+   },
+   {
+    "name": "score",
+    "type": "numeric(5,1)",
+    "description": "Test score of the candidate (NULL if not finished).",
+    "samples": []
+   },
+   {
+    "name": "stage",
+    "type": "text",
+    "description": "Furthest stage reached, one of invited, started, completed, shortlisted, interviewed, offered, hired.",
+    "samples": [
+     "completed",
+     "hired",
+     "interviewed",
+     "invited",
+     "offered",
+     "shortlisted",
+     "started"
+    ]
+   },
+   {
+    "name": "hired_at",
+    "type": "date",
+    "description": "Date the candidate was hired (NULL if not hired).",
+    "samples": []
+   }
+  ],
+  "description": "Hiring funnel (recruiting pipeline) of employer customers: one row per candidate invite with the furthest stage reached (invited, started, completed, shortlisted, interviewed, offered, hired), score and hire date. Loaded nightly, one day old. Warehouse table in Redshift.",
+  "freshness": "daily"
+ }
+]

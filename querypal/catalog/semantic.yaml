@@ -1,0 +1,137 @@
+# Governed business definitions (spec section 4). The model must use these exactly; it must not invent metrics.
+# Each metric: formula (aggregate expression), from (FROM clause), optional where, time_column (filter a date range
+# on it), engine (home engine), tables (linked when the metric is named), grain (allowed group-by), owner, synonyms.
+# {d30} in a formula is replaced by the date 30 days before today. Every formula is run on the live databases by
+# tests/test_catalog.py.
+fiscal_year_start: April 1. FY2026 = 2026-04-01 to 2027-03-31. Fiscal quarter 1 = April to June.
+
+metrics:
+  revenue:
+    description: Money received from customers minus money refunded (paid invoices, net of refunds).
+    formula: "SUM(CASE WHEN payments.kind = 'refund' THEN -payments.amount ELSE payments.amount END)"
+    from: "payments JOIN invoices ON invoices.id = payments.invoice_id AND invoices.status = 'paid'"
+    time_column: payments.paid_at
+    engine: postgres
+    tables: [payments, invoices]
+    grain: [day, month, quarter, fiscal_year, organization]
+    owner: Finance
+    synonyms: [revenue, sales, turnover, takings, income]
+  mrr:
+    description: Monthly recurring revenue, the sum of mrr of the active contracts (a snapshot, no time range).
+    formula: "SUM(contracts.mrr)"
+    from: contracts
+    where: "contracts.status = 'active'"
+    engine: postgres
+    tables: [contracts]
+    grain: [plan, organization]
+    owner: Finance
+    synonyms: [mrr, monthly recurring revenue]
+  active_test_taker:
+    description: A user with at least one completed attempt in the last 30 days.
+    formula: "COUNT(DISTINCT fact_attempt.user_id)"
+    from: fact_attempt
+    where: "fact_attempt.completed_at >= DATE '{d30}'"
+    engine: redshift
+    tables: [fact_attempt]
+    grain: [organization, org_type, test_subject]
+    owner: Customer Success
+    synonyms: [active test taker, active test takers, active user, active users, active student, active students, active candidates]
+  completion_rate:
+    description: >-
+      Share of finished attempts that were completed (not abandoned). in_progress attempts are left out. Only the
+      live attempts table keeps abandoned attempts; fact_attempt holds completed attempts only.
+    formula: "AVG(CASE WHEN attempts.status = 'completed' THEN 1.0 ELSE 0.0 END)"
+    from: attempts
+    where: "attempts.status IN ('completed', 'abandoned')"
+    time_column: attempts.started_at
+    engine: mysql
+    tables: [attempts]
+    grain: [day, month, organization, test]
+    owner: Product
+    synonyms: [completion rate, completion percentage, finish rate]
+  pass_rate:
+    description: >-
+      Share of completed attempts that passed (score at or above the test pass mark). Warehouse metric; for today's
+      live numbers use attempts with status = 'completed' and passed = 1.
+    formula: "AVG(CASE WHEN fact_attempt.passed THEN 1.0 ELSE 0.0 END)"
+    from: fact_attempt
+    time_column: fact_attempt.completed_at
+    engine: redshift
+    tables: [fact_attempt]
+    grain: [day, month, quarter, fiscal_year, organization, org_type, test_subject, org_region]
+    owner: Product
+    synonyms: [pass rate, passing rate, pass percentage, share that passed]
+  avg_score:
+    description: >-
+      Mean score (0 to 100) over completed attempts. Warehouse metric; for today's live numbers use attempts with
+      status = 'completed'.
+    formula: "AVG(fact_attempt.score)"
+    from: fact_attempt
+    time_column: fact_attempt.completed_at
+    engine: redshift
+    tables: [fact_attempt]
+    grain: [day, month, quarter, fiscal_year, organization, org_type, test_subject, org_region]
+    owner: Product
+    synonyms: [average score, avg score, mean score, average mark, average grade]
+  churned_account:
+    description: A customer account whose lifecycle_stage is churned (it left; its contract was cancelled).
+    formula: "COUNT(*)"
+    from: crm_accounts
+    where: "crm_accounts.lifecycle_stage = 'churned'"
+    engine: postgres
+    tables: [crm_accounts]
+    grain: [segment, region, csm_name, industry]
+    owner: Customer Success
+    synonyms: [churned account, churned accounts, churned customers, churned customer, churn]
+  time_to_hire_assessment:
+    description: Average number of days from finishing the screening assessment to the hire date (hired candidates only).
+    formula: "AVG(candidate_funnel.hired_at - CAST(candidate_funnel.completed_at AS DATE))"
+    from: candidate_funnel
+    where: "candidate_funnel.hired_at IS NOT NULL"
+    time_column: candidate_funnel.hired_at
+    engine: redshift
+    tables: [candidate_funnel]
+    grain: [month, organization]
+    owner: Talent Solutions
+    synonyms: [time to hire, time-to-hire, days to hire]
+  proctoring_flag_rate:
+    description: Share of proctored attempts that had at least one high severity proctoring event.
+    formula: "COUNT(DISTINCT CASE WHEN proctoring_events.severity = 'high' THEN fact_attempt.attempt_id END) * 1.0 / COUNT(DISTINCT fact_attempt.attempt_id)"
+    from: "fact_attempt LEFT JOIN proctoring_events ON proctoring_events.attempt_id = fact_attempt.attempt_id"
+    where: "fact_attempt.proctored"
+    time_column: fact_attempt.completed_at
+    engine: redshift
+    tables: [fact_attempt, proctoring_events]
+    grain: [month, organization, test_subject]
+    owner: Trust and Safety
+    synonyms: [proctoring flag rate, flag rate, flagged rate, share of flagged attempts]
+
+# Business words that are not column names. Linked tables stay a soft hint unless force is true.
+terms:
+  customer_segment:
+    synonyms: [customer segment, customer segments, segment, segments, customer type, org type, organization type]
+    definition: >-
+      Customer segment = organizations.type (school, university, employer); organizations is the master record.
+      Other segment columns (crm_accounts.segment, plans.segment, fact_attempt.org_type) are copies.
+    tables: [organizations]
+    force: true
+  candidate:
+    synonyms: [candidate, candidates, applicant, applicants, job seeker, job seekers]
+    definition: A candidate is an employer test taker, users.role = 'candidate'. Hiring pipeline data is candidate_funnel.
+  student:
+    synonyms: [student, students, pupil, pupils, learner, learners]
+    definition: A student (pupil, learner) is a school or university test taker, users.role = 'student'.
+  teacher:
+    synonyms: [teacher, teachers, instructor, instructors, lecturer, lecturers]
+    definition: A teacher is users.role = 'teacher'; a class points to its teacher with classes.teacher_id.
+  customer:
+    synonyms: [customer, customers, client, clients, account, accounts]
+    definition: A customer (account, client) is one organization; organizations.id is the customer id in every engine.
+  library_test:
+    synonyms: [library test, library tests]
+    definition: >-
+      A library test has tests.is_library = 1 and tests.organization_id NULL; an organization may use it only through
+      a row in content_licenses.
+  csm:
+    synonyms: [csm, customer success manager, customer success managers, account manager]
+    definition: The customer success manager of an account is crm_accounts.csm_name.
