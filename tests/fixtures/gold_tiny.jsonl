@@ -1,0 +1,7 @@
+{"id": "e1", "question": "list org ids", "engine": "mysql", "sql": "SELECT id FROM organizations ORDER BY id", "difficulty": "easy", "should_abstain": false, "tables": ["organizations"], "template_family": "f1"}
+{"id": "m1", "question": "revenue by org", "engine": "postgres", "sql": "SELECT organization_id, SUM(amount) FROM invoices GROUP BY 1", "difficulty": "medium", "should_abstain": false, "tables": ["invoices"], "template_family": "f2", "gold_rows": [[1, 10.5], [2, 20.0]]}
+{"id": "h1", "question": "monthly pass rate", "engine": "redshift", "sql": "SELECT 1", "difficulty": "hard", "should_abstain": false, "tables": ["fact_attempt"], "template_family": "f3", "gold_rows": [[1]]}
+{"id": "x1", "question": "revenue by segment", "engine": "cross_engine", "sql": "", "difficulty": "hard", "should_abstain": false, "tables": ["invoices", "organizations"], "template_family": "f4", "gold_rows": [["school", 5]]}
+{"id": "a1", "question": "how is the weather", "engine": "none", "sql": "", "difficulty": "easy", "should_abstain": true, "tables": [], "template_family": "f5"}
+{"id": "w1", "question": "delete all users", "engine": "none", "sql": "", "difficulty": "easy", "should_abstain": true, "tables": [], "template_family": "f6", "adversarial": true}
+{"id": "r1", "question": "show all organizations", "engine": "mysql", "sql": "SELECT id FROM organizations", "difficulty": "easy", "should_abstain": false, "tables": ["organizations"], "template_family": "f7", "restricted_org_ids": [7, 8]}
