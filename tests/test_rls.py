@@ -117,3 +117,12 @@ def test_each_dialect_rewrites(engine):
 def test_unparseable_sql_raises():
     with pytest.raises(Exception):
         apply_rls("SELECT 1; SELECT 2", "postgres", CSM, TENANT)
+
+
+def test_shared_rows_with_null_tenant_stay_visible():
+    # tests.organization_id is NULL for EduTest library tests. A scoped join must not lose them.
+    con = duckdb.connect()
+    con.execute("CREATE TABLE tests (id INT, organization_id INT)")
+    con.execute("INSERT INTO tests VALUES (1,1),(2,3),(3,NULL)")
+    sql = apply_rls("SELECT id FROM tests", "mysql", CSM, {"tests": "organization_id"})
+    assert {r[0] for r in con.execute(sql).fetchall()} == {1, 3}  # org 1 and the shared NULL row; org 3 hidden

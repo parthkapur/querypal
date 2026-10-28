@@ -19,6 +19,9 @@ from querypal.contracts import Engine, User
 from querypal.safety.guard import DIALECTS, _is_cte_ref
 
 FINANCIAL_TABLES = {"invoices", "payments", "contracts", "plans", "crm_accounts"}
+# Tables where a NULL tenant column means shared EduTest content (tests.organization_id for library tests).
+# Scoped users keep those rows; hiding them would silently drop rows from joins.
+SHARED_NULL_TABLES = {"tests"}
 
 
 def _real_tables(tree: exp.Expression) -> list[exp.Table]:
@@ -49,8 +52,13 @@ def apply_rls(sql: str, engine: Engine, user: User, tenant_cols: dict[str, str])
         col = cols.get(t.name.lower())
         if col is None:
             continue
+        shared = exp.column(col).is_(exp.null())
         if scope:
             cond = exp.column(col).isin(*(exp.Literal.number(int(o)) for o in scope))
+            if t.name.lower() in SHARED_NULL_TABLES:
+                cond = exp.Paren(this=exp.or_(cond, shared))
+        elif t.name.lower() in SHARED_NULL_TABLES:
+            cond = shared
         else:
             cond = exp.EQ(this=exp.Literal.number(1), expression=exp.Literal.number(0))
         alias = t.args.get("alias") or exp.TableAlias(this=exp.to_identifier(t.name))
