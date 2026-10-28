@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QueryPal</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #fff; --text: #1b1f24; --muted: #5a6472; --border: #d5dae1;
+  --accent: #1f5fd1; --accent-text: #fff; --code-bg: #eef1f5; --ok: #17673a; --warn: #8a4b00; --warn-bg: #fff3e0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12151a; --card: #1b2028; --text: #e8ebf0; --muted: #a2adbb; --border: #323a46;
+    --accent: #6ea0ff; --accent-text: #0b1220; --code-bg: #0e1116; --ok: #6fd69a; --warn: #ffc27a; --warn-bg: #2d2314;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 52rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.4rem; margin: .5rem 0 1rem; }
+h2 { font-size: 1rem; margin: 1.25rem 0 .4rem; color: var(--muted); font-weight: 600; }
+label { display: block; font-weight: 600; margin-bottom: .25rem; }
+textarea, select { width: 100%; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: .6rem; }
+textarea { min-height: 4.5rem; resize: vertical; }
+.row { display: flex; gap: .75rem; flex-wrap: wrap; align-items: end; margin-top: .75rem; }
+.row > div { flex: 1 1 12rem; }
+button { font: inherit; cursor: pointer; border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 6px; padding: .55rem .9rem; min-height: 2.75rem; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+button[aria-pressed="true"] { outline: 2px solid var(--accent); }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-top: 1rem; }
+.badge { display: inline-block; padding: .1rem .6rem; border-radius: 999px; border: 1px solid var(--border); font-size: .85rem; font-weight: 600; }
+.abstain { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: .6rem .8rem; }
+pre { margin: 0; padding: .75rem; background: var(--code-bg); border-radius: 6px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; font-size: .9rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; min-width: 100%; }
+th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { color: var(--muted); font-size: .85rem; }
+#stages { color: var(--muted); min-height: 1.5rem; margin-top: .75rem; }
+.actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>QueryPal</h1>
+  <form id="form">
+    <label for="q">Ask a question about EduTest data</label>
+    <textarea id="q" name="q" required placeholder="How many tests were completed last month?"></textarea>
+    <div class="row">
+      <div>
+        <label for="role">Role</label>
+        <select id="role">
+          <option value="content">content</option>
+          <option value="csm">csm</option>
+          <option value="regional_manager">regional_manager</option>
+          <option value="finance">finance</option>
+        </select>
+      </div>
+      <button class="primary" type="submit" id="go">Ask</button>
+    </div>
+  </form>
+  <div id="stages" role="status" aria-live="polite"></div>
+  <section id="out" aria-live="polite"></section>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+
+// All dynamic text goes through textContent. Never build HTML from data.
+function el(tag, text, cls, attrs) {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null) e.textContent = String(text);
+  if (cls) e.className = cls;
+  for (const k in attrs || {}) e.setAttribute(k, attrs[k]);
+  return e;
+}
+
+function section(card, title, node) {
+  card.append(el("h2", title), node);
+}
+
+function table(columns, rows) {
+  if (!rows.length) return el("p", "No matching rows.");
+  const t = el("table");
+  t.append(el("caption", "Query result, " + rows.length + " row(s)", "", { style: "position:absolute;left:-9999px" }));
+  const head = el("tr");
+  columns.forEach((c) => head.append(el("th", c, "", { scope: "col" })));
+  const thead = el("thead"); thead.append(head); t.append(thead);
+  const tbody = el("tbody");
+  rows.forEach((r) => { const tr = el("tr"); r.forEach((v) => tr.append(el("td", v === null ? "NULL" : v))); tbody.append(tr); });
+  t.append(tbody);
+  const wrap = el("div", "", "scroll", { tabindex: "0", role: "region", "aria-label": "Result table" });
+  wrap.append(t);
+  return wrap;
+}
+
+async function sendFeedback(traceId, thumb, comment) {
+  const r = await fetch("/feedback", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trace_id: traceId, thumb: thumb, comment: comment }),
+  });
+  return r.ok;
+}
+
+function actions(res) {
+  const bar = el("div", "", "actions");
+  const note = el("span", "", "", { role: "status" });
+  const add = (label, thumb, comment) => {
+    const b = el("button", label, "", { type: "button", "aria-pressed": "false" });
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      let ok = false;
+      try { ok = await sendFeedback(res.trace_id, thumb, comment); } catch (e) { ok = false; }
+      b.disabled = ok; b.setAttribute("aria-pressed", String(ok));
+      note.textContent = ok ? "Thanks, saved." : "Could not save. Try again.";
+    });
+    bar.append(b);
+  };
+  if (res.status === "abstain") add("Send to analyst", "down", "analyst requested");
+  else { add("👍 Helpful", "up", ""); add("👎 Not helpful", "down", ""); }
+  bar.append(note);
+  return bar;
+}
+
+function render(res) {
+  const out = $("out");
+  out.replaceChildren();
+  const card = el("div", "", "card");
+  const head = el("div");
+  head.append(el("strong", res.status === "answer" ? "Answer" : res.status === "clarify" ? "I need more detail" : "I could not answer this"));
+  if (res.engine) { head.append(" "); head.append(el("span", res.engine, "badge", { title: "Database engine used" })); }
+  card.append(head);
+  if (res.status !== "answer") card.append(el("p", res.reason || res.interpretation || "No reason given.", "abstain", { role: "alert" }));
+  if (res.status === "answer") section(card, "Result", table(res.columns || [], res.rows || []));
+  if (res.interpretation && res.status === "answer") section(card, "How I read your question", el("p", res.interpretation));
+  if (res.sql) section(card, res.status === "abstain" ? "SQL that failed" : "SQL", el("pre", res.sql));
+  if (res.trace_id) card.append(actions(res));
+  out.append(card);
+}
+
+async function ask(question, role) {
+  const stages = $("stages");
+  const r = await fetch("/ask", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-User-Role": role },
+    body: JSON.stringify({ question: question, session_id: sessionId }),
+  });
+  if (!r.ok || !r.body) throw new Error("HTTP " + r.status);
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = "", got = false;
+  for (;;) {
+    const { value, done } = await reader.read();
+    buf += dec.decode(value || new Uint8Array(), { stream: !done });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const ev = (/^event: (.*)$/m.exec(block) || [])[1];
+      const data = (/^data: (.*)$/m.exec(block) || [])[1];
+      if (!ev || !data) continue;
+      const d = JSON.parse(data);
+      if (ev === "stage") stages.textContent = "Working: " + d.stage + "...";
+      if (ev === "result") { got = true; stages.textContent = ""; render(d); }
+    }
+    if (done) break;
+  }
+  if (!got) throw new Error("no result");
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("q").value.trim();
+  if (!q) return;
+  $("go").disabled = true; $("out").replaceChildren();
+  try { await ask(q, $("role").value); }
+  catch (err) { $("stages").textContent = "Could not reach the service. Please try again."; }
+  $("go").disabled = false;
+});
+</script>
+</body>
+</html>
