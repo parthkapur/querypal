@@ -6,9 +6,9 @@ dependencies = ["pydantic>=2", "sqlglot", "pyyaml"]
 
 [project.optional-dependencies]
 data = ["numpy", "faker", "pymysql", "cryptography", "psycopg[binary]"]
-core = ["rank_bm25", "sentence-transformers", "langgraph", "duckdb", "fastapi", "uvicorn", "mcp", "httpx"]
+core = ["rank_bm25", "sentence-transformers", "langgraph", "duckdb", "fastapi", "uvicorn", "mcp", "httpx", "sse-starlette"]
 train = ["transformers", "peft", "trl", "datasets", "bitsandbytes; sys_platform == 'linux'", "modal", "mlx-lm; sys_platform == 'darwin'"]
-serve = ["vllm; sys_platform == 'linux'", "openinference-instrumentation", "arize-phoenix-otel"]
+serve = ["vllm; sys_platform == 'linux'", "openinference-instrumentation", "opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-http"]
 dev = ["pytest", "pytest-asyncio"]
 
 [tool.setuptools]
