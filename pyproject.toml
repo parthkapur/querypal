@@ -1,0 +1,19 @@
+[project]
+name = "querypal"
+version = "0.0.1"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2", "sqlglot", "pyyaml"]
+
+[project.optional-dependencies]
+data = ["numpy", "faker", "pymysql", "psycopg[binary]"]
+core = ["rank_bm25", "sentence-transformers", "langgraph", "duckdb", "fastapi", "uvicorn", "mcp", "httpx"]
+train = ["transformers", "peft", "trl", "datasets", "bitsandbytes; sys_platform == 'linux'", "modal", "mlx-lm; sys_platform == 'darwin'"]
+serve = ["vllm; sys_platform == 'linux'", "openinference-instrumentation", "arize-phoenix-otel"]
+dev = ["pytest", "pytest-asyncio"]
+
+[tool.setuptools]
+packages = ["querypal"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
