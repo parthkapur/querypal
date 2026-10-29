@@ -1,14 +1,20 @@
 """Schema linking (spec 6.2): question -> SchemaSlice (at most 8 tables).
 
-Signals per table: BM25 and dense (bge-small) over table documents and over column documents, and a cross encoder
-(bge-reranker-base) on the top 12 of their Reciprocal Rank Fusion (k=60). A small logistic regression (link_weights.json,
-fitted by `python -m querypal.catalog.link`) turns the signals plus word-coverage features into one probability per table.
-Tables named by the semantic layer are always kept; the live/warehouse twin rule (route.py) picks the copy of a duplicated
-table. Then column pruning. Also resolves business time words (resolve_time).
+Signals per table: BM25 and dense (bge-small) over table documents and over column documents, a cross encoder
+(bge-reranker-base) on the top 12 of their Reciprocal Rank Fusion (k=60), and a vote of the 10 nearest training questions
+(link_weights.json "memory": question -> gold tables, from data/train.jsonl). A logistic regression (same file) turns
+the signals, word-coverage features and a per-table prior into one probability per table.
+Selection: the best table fixes the engine; a table of another engine is kept only if its own probability is high
+(engine pruning: a weak distractor must not turn a one-engine question into cross_engine). Tables named by the semantic
+layer are always kept; the live/warehouse twin rule (route.py) picks the copy of a duplicated table. Then column pruning.
+Also resolves business time words (resolve_time).
+
+Refit (about 20 minutes on CPU, the cross encoder runs once per training question):
+    python -m querypal.catalog.link --refit [--train data/train.jsonl] [--val data/val.jsonl]
+It fits on --train only; --val (split by template family) picks the thresholds. Never pass the gold set.
 """
 import calendar
 import functools
-import itertools
 import json
 import re
 from pathlib import Path
@@ -21,12 +27,16 @@ from querypal.catalog.route import TWINS, freshness_side
 
 TODAY = date(2026, 10, 28)  # the demo "today" (data ends here)
 MAX_TABLES, RERANK_TOP, RRF_K = 8, 12, 60
-# Selection knobs, chosen on the dev items whose index is not a multiple of 3 (see tests/test_catalog.py HOLDOUT).
+KNN, KNN_TEMP = 10, 0.05  # nearest training questions that vote, softmax temperature on their cosine
 SIGNALS = ["bm", "dense", "cbm", "cdense", "rr"]
-FEATURES = SIGNALS + ["blend_gap", "rank", "forced", "same_engine", "col_hits", "sample_hits", "name_hit", "new_cover", "new_cover_other_engine"]
+BASE_FEATURES = SIGNALS + ["blend_gap", "rank", "forced", "same_engine", "col_hits", "sample_hits", "name_hit", "new_cover",
+                           "new_cover_other_engine", "knn", "knn_x_sim", "knn_sim"]
 GENERIC = {"id", "name", "created", "date", "key", "type"}  # column-name words that say nothing about the topic
-FLOOR = {"dense": 0.54, "rr": -5.5}  # below both: no table resembles the question
+# Out of scope when no word matches the catalog, or when the nearest training question and the best column are both far
+# (sum of cosines). Chosen so all 10 off-topic dev items link nothing while val questions do not.
+OOS_SUM = 1.25
 WEIGHTS = Path(__file__).with_name("link_weights.json")
+DATA = Path(__file__).resolve().parents[2] / "data"
 MAX_COLS = 8
 EMBED_MODEL, RERANK_MODEL = "BAAI/bge-small-en-v1.5", "BAAI/bge-reranker-base"
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
@@ -115,6 +125,16 @@ def _models():
         return SentenceTransformer(EMBED_MODEL, device="cpu"), CrossEncoder(RERANK_MODEL, device="cpu")
 
 
+@functools.lru_cache(maxsize=2)
+def _encode(model, questions: tuple[str, ...]) -> np.ndarray:
+    """Memory embeddings, once per process (about 10 s for 4,000 questions on CPU)."""
+    return model.encode(list(questions), normalize_embeddings=True, batch_size=64)
+
+
+def _load_model(path: Path) -> dict:
+    return {k: np.array(v) if k in ("mean", "std", "w") else v for k, v in json.loads(path.read_text()).items()}
+
+
 def _singular(name: str) -> set[str]:
     return {name[:-1], name[:-2]} | ({name[:-3] + "y"} if name.endswith("ies") else set())
 
@@ -136,13 +156,36 @@ class Linker:
         self.col_words = [set(_words(x)) for x in col_text]
         self.col_bm25 = BM25Okapi([_words(x) for x in col_text])
         self.table_cols = [[i for i, (t, _) in enumerate(self.col_keys) if t == n] for n in self.names]
-        self.model = {k: np.array(v) if isinstance(v, list) else v for k, v in json.loads(WEIGHTS.read_text()).items()} if WEIGHTS.exists() else None
+        self.engine = np.array([t.engine for t in catalog])
+        # words a table can explain: its name, column names, sample values, and (synonyms) in its description
+        self.vocab = {t.name: {w for c in t.columns for w in _words(c.name.replace("_", " ")) if w not in GENERIC}
+                      | {w for c in t.columns for s in c.samples if len(s) >= 3 for w in _words(s.replace("_", " "))}
+                      | set(_words(t.name.replace("_", " ")))
+                      | {w for alias in re.findall(r"\(([^)]*)\)", t.description) for w in _words(alias)} for t in catalog}
+        self.model = _load_model(WEIGHTS) if WEIGHTS.exists() else None
+        self.set_memory(self.model.get("memory", []) if self.model else [])
         self.exemplars = exemplars or []
         self.ex_emb = self.emb.encode([e.question for e in self.exemplars], normalize_embeddings=True) if self.exemplars else None
         self.metric_re = {n: _synonym_re(m["synonyms"]) for n, m in semantic["metrics"].items()}
         self.term_re = {n: _synonym_re(t["synonyms"]) for n, t in semantic["terms"].items()}
 
     # -- helpers -----------------------------------------------------------------------------------------------
+    def set_memory(self, memory: list) -> None:
+        """Labelled questions [(question, [tables])] that vote for tables (nearest neighbours)."""
+        self.mem_y = np.array([[n in t for n in self.names] for _, t in memory], float).reshape(len(memory), len(self.names))
+        self.mem_emb = _encode(self.emb, tuple(q for q, _ in memory)) if memory else np.zeros((0, 384))
+
+    def _vote(self, qe: np.ndarray, mask: np.ndarray | None = None) -> tuple[np.ndarray, float]:
+        """Similarity-weighted share of the KNN nearest memory questions that use each table; and the best cosine."""
+        s = self.mem_emb @ qe
+        if mask is not None:
+            s = np.where(mask, s, -1.0)
+        if len(s) == 0 or s.max() <= -1:
+            return np.zeros(len(self.names)), 0.0
+        top = np.argsort(-s, kind="stable")[:KNN]
+        w = np.exp((s[top] - s[top].max()) / KNN_TEMP)
+        return (w @ self.mem_y[top]) / w.sum(), float(s[top].max())
+
     @staticmethod
     def _query(question: str, history: list[str]) -> str:
         """A short follow-up ('and for last quarter?') inherits the earlier question."""
@@ -195,8 +238,11 @@ class Linker:
         f["rr"] = rr
         return f
 
-    def _matrix(self, f: dict, forced: list[str], question: str, q: str) -> tuple[np.ndarray, np.ndarray]:
-        """One row of FEATURES per table (plus a mask: tables the freshness rule rules out are not eligible)."""
+    def features(self) -> list[str]:
+        return BASE_FEATURES + [f"is_{n}" for n in self.names]  # is_<table>: a learned per-table prior
+
+    def _matrix(self, f: dict, forced: list[str], question: str, q: str, vote: np.ndarray, sim: float) -> tuple[np.ndarray, np.ndarray]:
+        """One row of features() per table (plus a mask: tables the freshness rule rules out are not eligible)."""
         z = lambda a: (a - a.mean()) / (a.std() + 1e-9)
         Z = {k: z(f[k]) for k in SIGNALS}
         blend = sum(Z.values()) / len(Z)
@@ -206,53 +252,48 @@ class Linker:
         rank[order] = np.arange(len(order))
         top_engine = self.tables[self.names[order[0]]].engine
         qw = set(_words(q))
-        def vocab(t: Table) -> set[str]:  # question words this table can explain by its own name, column names, sample values
-            return ({w for c in t.columns for w in _words(c.name.replace("_", " ")) if w not in GENERIC}
-                    | {w for c in t.columns for s in c.samples if len(s) >= 3 for w in _words(s.replace("_", " "))}
-                    | set(_words(t.name.replace("_", " ")))
-                    | {w for alias in re.findall(r"\(([^)]*)\)", t.description) for w in _words(alias)}) & qw  # (synonyms) in the description
-
-        top_vocab = vocab(self.tables[self.names[order[0]]])
+        top_vocab = self.vocab[self.names[order[0]]] & qw
         rows = []
         for i, n in enumerate(self.names):
             t = self.tables[n]
             col_hits = len({w for c in t.columns for w in _words(c.name.replace("_", " ")) if w not in GENERIC} & qw)
             sample_hits = len({s for c in t.columns for s in c.samples if len(s) >= 3 and (sw := set(_words(s.replace("_", " ")))) and sw <= qw})
-            new = len(vocab(t) - top_vocab)  # words the best table cannot explain but this one can
+            new = len((self.vocab[n] & qw) - top_vocab)  # words the best table cannot explain but this one can
             same = float(t.engine == top_engine)
             rows.append([*(Z[k][i] for k in SIGNALS), blend[i] - blend[order[0]], 1 / (1 + rank[i]), float(n in forced),
-                         same, col_hits, sample_hits, float(set(_words(n.replace("_", " "))) <= qw), new, new * (1 - same)])
-        return np.array(rows), elig
+                         same, col_hits, sample_hits, float(set(_words(n.replace("_", " "))) <= qw), new, new * (1 - same),
+                         vote[i], vote[i] * sim, sim])
+        return np.hstack([np.array(rows), np.eye(len(self.names))]), elig
 
     def _select(self, X: np.ndarray, elig: np.ndarray, forced: list[str], question: str, model: dict | None = None) -> list[str]:
-        """Learned table scorer (logistic regression on the signals, see fit()); keep tables with p >= theta, best one always."""
+        """Learned table scorer (see fit()). The best table fixes the engine; another engine joins only when one of its
+        tables has p >= theta_engine, or p >= theta_cover and it explains a question word (column, sample value, alias)
+        that no kept table explains, e.g. 'country' for invoices -> organizations (engine pruning). Keep tables with
+        p >= theta on the chosen engines."""
         m = model or self.model
-        p = 1 / (1 + np.exp(-(((X - m["mean"]) / m["std"]) @ m["w"] + m["b"])))
-        p = np.where(elig, p, 0.0)
+        p = np.where(elig, 1 / (1 + np.exp(-(((X - m["mean"]) / m["std"]) @ m["w"] + m["b"]))), 0.0)
+        p[[self.names.index(t) for t in forced]] = 2.0  # semantic layer names it: keep it, ahead of the rest
         order = [int(j) for j in np.argsort(-p, kind="stable")]
-        # core: confident tables, they decide the engine; extras: weaker matches, only on engines the core already uses,
-        # so a distractor can never change the route
-        tc = max(m["theta_core"], m["theta_forced"]) if forced else m["theta_core"]  # a named metric already says where the data lives
-        core = [self.names[j] for j in order if p[j] >= tc] or [self.names[order[0]]]
-        engines = {self.tables[t].engine for t in core + forced}
-        keep = core + [self.names[j] for j in order if p[j] >= m["theta"] and self.tables[self.names[j]].engine in engines]
-        score = {self.names[j]: p[j] for j in order}
-        for t in forced:  # semantic layer names it: keep it, ahead of the rest
-            score[t] = 2.0
-            keep = list(dict.fromkeys(keep + [t]))
+        engines = {self.engine[order[0]]} | {self.engine[j] for j in order if p[j] >= m["theta_engine"]}
+        keep = [self.names[j] for j in order if p[j] >= m["theta"] and self.engine[j] in engines] or [self.names[order[0]]]
+        qw = set(_words(self._strip_time(question)))
+        covered = set().union(*(self.vocab[t] & qw for t in keep))
+        for j in order:
+            if p[j] >= m["theta_cover"] and self.engine[j] not in engines and (new := (self.vocab[self.names[j]] & qw) - covered):
+                keep.append(self.names[j])
+                covered |= new
         # live/warehouse twins (spec 6.3 rule 2): the freshness rule picks the copy, unless a metric pinned one
         side = freshness_side(question)
         for live, wh in TWINS.items():
-            if side and (live in keep or wh in keep) and live not in forced and wh not in forced:
-                keep = [t for t in keep if t not in (live, wh)] + [live if side == "live" else wh]
-                score[keep[-1]] = max(score[live], score[wh])
-        return sorted(keep, key=lambda t: -score[t])[:MAX_TABLES]
+            if side and live in keep and wh in keep and live not in forced and wh not in forced:
+                keep.remove(wh if side == "live" else live)
+        return keep[:MAX_TABLES]
 
-    def _oos(self, f: dict, forced: list[str]) -> bool:
-        """Out of scope: no word in common with the catalog, or raw cosine and cross-encoder logit both low."""
+    def _oos(self, f: dict, forced: list[str], sim: float) -> bool:
+        """Out of scope: no word in common with the catalog, or the nearest training question and the best column are far."""
         if forced:
             return False
-        return (f["bm"].max() == 0 and f["cbm"].max() == 0) or (f["dense"].max() < FLOOR["dense"] and f["rr"].max() < FLOOR["rr"])
+        return (f["bm"].max() == 0 and f["cbm"].max() == 0) or sim + f["cdense"].max() < OOS_SUM
 
     def _pick_columns(self, tables: list[str], q: str, must: set[tuple[str, str]]) -> dict[str, set[str]]:
         qe = self.emb.encode(QUERY_PREFIX + q, normalize_embeddings=True)
@@ -286,9 +327,10 @@ class Linker:
 
     def _tables(self, q: str, question: str, forced: list[str]) -> list[str]:
         f = self._features(self._strip_time(q))
-        if self._oos(f, forced):
+        vote, sim = self._vote(self.emb.encode(q, normalize_embeddings=True))
+        if self._oos(f, forced, sim):
             return []
-        return self._select(*self._matrix(f, forced, question, self._strip_time(q)), forced, question)
+        return self._select(*self._matrix(f, forced, question, self._strip_time(q), vote, sim), forced, question)
 
     # -- public ------------------------------------------------------------------------------------------------
     def link(self, question: str, history: list[str] | None = None) -> SchemaSlice:
@@ -316,52 +358,96 @@ def _fit_lr(X: np.ndarray, y: np.ndarray, l2: float = 0.05, pos_w: float = 2.0, 
     return w, b
 
 
-def fit(holdout_every: int = 3, target_recall: float = 0.975, folds: int = 5, out: Path = WEIGHTS) -> dict:
-    """Fit the table scorer on the dev items whose index is NOT a multiple of `holdout_every` (those stay unseen), pick the
-    keep-threshold by cross-validation (largest theta with recall >= target), write link_weights.json.
-    Run: python -m querypal.catalog.link"""
+def answerable(path: Path) -> list[dict]:
+    """EduTest records with gold tables (abstentions and public-schema records left out)."""
+    return [r for r in map(json.loads, filter(str.strip, Path(path).read_text().splitlines()))
+            if not r.get("should_abstain") and r.get("tables") and r.get("source") != "public"]
+
+
+def score_slices(L: "Linker", items: list[dict], model: dict, rows: list) -> dict:
+    """Table recall (macro), share with all gold tables found, mean slice size, route accuracy."""
+    from querypal.catalog.route import route
+
+    rec = found = size = ok = 0
+    for r, (oos, forced, X, elig) in zip(items, rows):
+        names = [] if oos else L._select(X, elig, forced, r["question"], model)
+        g = set(r["tables"])
+        rec, found, size = rec + len(g & set(names)) / len(g), found + (g <= set(names)), size + len(names)
+        ok += route(SchemaSlice(tables=[L.tables[t] for t in names]), r["question"]) == r["engine"]
+    n = max(len(items), 1)
+    return {"recall": rec / n, "all": found / n, "size": size / n, "route": ok / n}
+
+
+def link_rows(L: "Linker", items: list[dict], sig) -> list:
+    """(out of scope?, forced tables, feature matrix, eligible mask) per item, voting with the whole memory."""
+    rows = []
+    for r in items:
+        q = r["question"]
+        f, forced = sig(q), L._semantic(q)[1]
+        vote, sim = L._vote(L.emb.encode(q, normalize_embeddings=True))
+        rows.append((L._oos(f, forced, sim), forced, *L._matrix(f, forced, q, L._strip_time(q), vote, sim)))
+    return rows
+
+
+def fit(train: Path = DATA / "train.jsonl", val: Path | None = None, out: Path = WEIGHTS, signals: dict | None = None) -> dict:
+    """Fit the table scorer on `train` only and write `out`. The memory is every training question with its gold tables.
+    Each training row votes with its neighbours minus itself; for half the rows (fixed seed) also minus its own template
+    family, so the scorer learns how far to trust the vote for a phrasing it has never seen. `val` (optional) picks the
+    thresholds; without it the defaults below are kept. `signals` (question -> Linker._features output) is an optional
+    cache: the cross encoder makes a full refit slow."""
     import yaml
 
     from querypal.catalog.profile import load_catalog
 
-    here = Path(__file__).parent
-    L = Linker(load_catalog(), yaml.safe_load((here / "semantic.yaml").read_text()))
-    dev = [json.loads(x) for x in (here / "dev_link.jsonl").read_text().splitlines() if x.strip()]
-    items = []
-    for i, d in enumerate(dev):
-        if d["tables"] and i % holdout_every:
-            q = d["question"]
-            _, forced, _ = L._semantic(q)
-            sq = L._strip_time(q)
-            X, elig = L._matrix(L._features(sq), forced, q, sq)
-            items.append((d, forced, X, elig, np.array([n in d["tables"] for n in L.names], float)))
-    X, y = np.vstack([it[2] for it in items]), np.concatenate([it[4] for it in items])
+    L = Linker(load_catalog(), yaml.safe_load(Path(__file__).with_name("semantic.yaml").read_text()))
+    sig = lambda q: signals[q] if signals and q in signals else L._features(L._strip_time(q))
+    items = list({r["question"]: r for r in answerable(train)}.values())
+    L.set_memory([(r["question"], r["tables"]) for r in items])
+    fam = np.array([r.get("template_family", "") for r in items])
+    own_family_hidden = np.random.default_rng(0).random(len(items)) < 0.5
+    X, y = [], []
+    for i, r in enumerate(items):
+        mask = np.ones(len(items), bool)
+        mask[i] = False
+        if own_family_hidden[i]:
+            mask &= fam != fam[i]
+        vote, sim = L._vote(L.mem_emb[i], mask)
+        q = r["question"]
+        X.append(L._matrix(sig(q), L._semantic(q)[1], q, L._strip_time(q), vote, sim)[0])
+        y.append([n in r["tables"] for n in L.names])
+    X, y = np.vstack(X), np.concatenate(y).astype(float)
     mean, std = X.mean(0), X.std(0) + 1e-9
-    fit_w = lambda idx: _fit_lr((np.vstack([items[i][2] for i in idx]) - mean) / std, np.concatenate([items[i][4] for i in idx]))
-    fold_of = np.arange(len(items)) % folds
-    models = {f: fit_w([i for i in range(len(items)) if fold_of[i] != f]) for f in range(folds)}
-    from querypal.catalog.route import route
-
-    best = None  # (route accuracy, -tables, theta_core, theta)
-    preds = [(items[i], models[fold_of[i]]) for i in range(len(items))]
-    for tc, tf in itertools.product(np.arange(0.9, 0.05, -0.05), [0.7, 0.9, 1.01]):
-        for theta in np.arange(0.5, 0.01, -0.02):
-            if theta > tc:
-                continue
-            rec, ok, n = [], 0, 0
-            for (d, forced, Xi, elig, _), (w, b) in preds:
-                names = L._select(Xi, elig, forced, d["question"], {"mean": mean, "std": std, "w": w, "b": b, "theta": theta, "theta_core": tc, "theta_forced": tf})
-                rec.append(len(set(names) & set(d["tables"])) / len(d["tables"]))
-                ok += route(SchemaSlice(tables=[L.tables[t] for t in names]), d["question"]) == d["engine"]
-                n += len(names)
-            if np.mean(rec) >= target_recall and (best is None or (ok, -n) > best[:2]):
-                best = (ok, -n, float(tc), float(theta), float(np.mean(rec)), float(tf))
-    print(f"cross-validated: recall {best[4]:.3f}, route {best[0]}/{len(items)}, {-best[1] / len(items):.1f} tables per question, theta_core {best[2]:.2f}, theta_forced {best[5]:.2f}, theta {best[3]:.2f}")
-    w, b = fit_w(range(len(items)))
-    model = {"features": FEATURES, "mean": mean.tolist(), "std": std.tolist(), "w": w.tolist(), "b": b, "theta": best[3], "theta_core": best[2], "theta_forced": best[5]}
-    out.write_text(json.dumps(model, indent=1) + "\n")
+    w, b = _fit_lr((X - mean) / std, y)
+    model = {"features": L.features(), "mean": mean, "std": std, "w": w, "b": float(b), "theta": 0.3, "theta_engine": 0.85,
+             "theta_cover": 0.3}
+    if val:
+        vitems = answerable(val)
+        rows = link_rows(L, vitems, sig)
+        # most items fully linked and routed right, slices of at most 3 tables on average; ties -> smaller slices
+        grid = [{"theta": t, "theta_engine": te, "theta_cover": tc} for t in np.arange(0.1, 0.61, 0.05)
+                for te in np.arange(0.5, 1.0, 0.05) for tc in [*np.arange(0.1, 0.61, 0.1), 2.0]]  # 2.0 = rule off
+        scored = [(score_slices(L, vitems, {**model, **g}, rows), g) for g in grid]
+        s, g = max((x for x in scored if x[0]["size"] <= 3), key=lambda x: (round(x[0]["all"] + x[0]["route"], 3), -x[0]["size"]))
+        model.update(g)
+        print(f"val: recall {s['recall']:.3f}, all found {s['all']:.3f}, {s['size']:.2f} tables, route {s['route']:.3f}; "
+              + ", ".join(f"{k} {v:.2f}" for k, v in g.items()))
+    model = {k: v.tolist() if isinstance(v, np.ndarray) else float(v) if isinstance(v, np.floating) else v for k, v in model.items()}
+    model["memory"] = [[r["question"], sorted(r["tables"])] for r in items]
+    Path(out).write_text(json.dumps(model) + "\n")
     return model
 
 
 if __name__ == "__main__":
-    fit()
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Refit the table scorer (link_weights.json) from the training data.")
+    ap.add_argument("--refit", action="store_true", help="fit on --train, pick thresholds on --val, write --out")
+    ap.add_argument("--train", type=Path, default=DATA / "train.jsonl", help="training records (default: data/train.jsonl)")
+    ap.add_argument("--val", type=Path, default=DATA / "val.jsonl", help="threshold selection records (default: data/val.jsonl)")
+    ap.add_argument("--out", type=Path, default=WEIGHTS, help="weights file (default: querypal/catalog/link_weights.json)")
+    a = ap.parse_args()
+    if not a.refit:
+        ap.error("nothing to do: pass --refit")
+    fit(a.train, a.val if a.val.exists() else None, a.out)
+
+

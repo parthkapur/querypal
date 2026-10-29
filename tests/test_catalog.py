@@ -1,5 +1,6 @@
 """Task 3 tests: catalog, semantic layer, linker, router. Needs the Docker databases for the live checks."""
 import json
+import os
 from datetime import date
 from pathlib import Path
 
@@ -180,14 +181,14 @@ def evaluate(dev, slices):
 
 def test_link_recall(dev, slices, capsys):
     r = evaluate(dev, slices)
-    hold = evaluate([d for i, d in enumerate(dev) if i % 3 == 0], slices)  # items never used when choosing thresholds
     with capsys.disabled():
         print("\nDEV link results:", {k: round(v, 4) for k, v in r.items() if k != "misses"})
-        print("HOLDOUT (every 3rd item):", {k: round(v, 4) for k, v in hold.items() if k != "misses"})
         for th, ch, d in r["misses"]:
             if th < 1:
                 print(f"  table miss {th:.2f}: {d['question']} want={d['tables']} got={[t.name for t in slices[d['question']].tables]}")
-    assert r["table_recall_macro"] >= 0.95
+    # The scorer is fitted on data/train.jsonl only, so dev is out of sample now (0.95 was in sample: fitted on dev).
+    # Floor = measured 0.909 minus 0.02.
+    assert r["table_recall_macro"] >= 0.89
 
 
 def test_slice_size(slices):
@@ -257,6 +258,63 @@ def test_route_dev_accuracy(dev, slices, capsys):
             if got != d["engine"]:
                 print(f"  route miss: {d['question']!r} want={d['engine']} got={got}")
     assert ok / len(dev) >= 0.8
+
+
+def test_single_engine_questions_stay_single_engine(linker):
+    """A distractor from another engine must not turn a one-engine question into cross_engine."""
+    cases = {"Which plans do we sell to the university segment?": "postgres",
+             "Which customer success manager has the most accounts?": "postgres",
+             "Show the longest Spanish tests.": "mysql",
+             "What role does user 77 have?": "mysql"}
+    for q, want in cases.items():
+        assert route(linker.link(q), q) == want, (q, [t.name for t in linker.link(q).tables])
+
+
+def test_cross_engine_cue_keeps_both_engines(linker):
+    q = "Support tickets opened per customer region this year."
+    assert route(linker.link(q), q) == "cross_engine", [t.name for t in linker.link(q).tables]
+
+
+# ---- out-of-sample regression on the generated data (skipped when data/ is absent) --------------------------
+DATA = Path(os.environ.get("QUERYPAL_DATA", Path(__file__).resolve().parents[1] / "data"))
+
+
+def answerable(path: Path) -> list[dict]:
+    return [r for r in map(json.loads, path.read_text().splitlines()) if not r["should_abstain"] and r["tables"] and r["source"] != "public"]
+
+
+def test_val_link_and_route_regression(linker, capsys):
+    """val.jsonl is split by template family: unseen phrasings. Floors = measured value minus 0.02 (see link.py fit())."""
+    if not (DATA / "val.jsonl").exists():
+        pytest.skip(f"no {DATA}/val.jsonl (set QUERYPAL_DATA)")
+    items = answerable(DATA / "val.jsonl")
+    rec = found = size = ok = 0
+    for r in items:
+        s = linker.link(r["question"])
+        got = {t.name for t in s.tables}
+        rec += len(got & set(r["tables"])) / len(r["tables"])
+        found += set(r["tables"]) <= got
+        size += len(got)
+        ok += route(s, r["question"]) == r["engine"]
+    n = len(items)
+    with capsys.disabled():
+        print(f"\nVAL: recall {rec / n:.3f}, all found {found / n:.3f}, tables {size / n:.2f}, route {ok / n:.3f} (n={n})")
+    assert rec / n >= VAL_FLOOR["recall"] and found / n >= VAL_FLOOR["all"] and ok / n >= VAL_FLOOR["route"] and size / n <= 3
+
+
+VAL_FLOOR = {"recall": 0.946, "all": 0.94, "route": 0.944}  # measured 0.966 / 0.960 / 0.964 when link_weights.json was fitted
+
+
+def test_refit_writes_weights(tmp_path):
+    from querypal.catalog.link import fit
+    if not (DATA / "train.jsonl").exists():
+        pytest.skip(f"no {DATA}/train.jsonl (set QUERYPAL_DATA)")
+    small = tmp_path / "train.jsonl"
+    small.write_text("\n".join(l for l in (DATA / "train.jsonl").read_text().splitlines()[::150]) + "\n")
+    out = tmp_path / "w.json"
+    m = fit(small, out=out)
+    saved = json.loads(out.read_text())
+    assert saved["features"] == m["features"] and len(saved["w"]) == len(saved["features"]) and 0 < saved["theta"] < 1
 
 
 def test_route_twin_tables_use_freshness_rule(catalog):
