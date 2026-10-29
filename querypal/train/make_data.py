@@ -8,10 +8,17 @@ generations agree (done in teacher.py), (5) exact and near-duplicate questions r
 Slice: the REAL Linker.link(question). For 90% of pairs the gold tables (and the columns the SQL names) are forced in;
 for 10% the slice stays as the linker returned it, and if the linker missed a gold table the target becomes "abstain".
 Split: by template_family (gold families never reach train/val; val = whole families).
+Gold is FROZEN: if <out>/gold.jsonl exists (or --gold names a file) it is loaded and copied byte for byte, never re-drawn
+or rewritten; its template families and normalized questions are kept out of train/val. Only without any gold file is a
+first gold set drawn.
+Rewordings (reword.py output, optional): each one clones its verified source record with the new question, source "reword".
+Linker weights: --link-weights FILE (or QUERYPAL_LINK_WEIGHTS) loads another weights file without touching querypal/catalog/.
 
 Run: python -m querypal.train.make_data --out data/
 """
 import argparse
+import contextlib
+import copy
 import datetime as dt
 import functools
 import hashlib
@@ -20,11 +27,13 @@ import math
 import os
 import random
 import re
+import shutil
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 import sqlglot
 from sqlglot import exp
 
@@ -106,9 +115,12 @@ def _hash(s: str) -> int:
 def get_linker():
     import yaml
 
+    from querypal.catalog import link
     from querypal.catalog.link import Linker
     from querypal.catalog.profile import load_catalog
 
+    if os.environ.get("QUERYPAL_LINK_WEIGHTS"):  # Linker reads the module constant at construction: no edit of querypal/catalog
+        link.WEIGHTS = Path(os.environ["QUERYPAL_LINK_WEIGHTS"])
     sem = yaml.safe_load((Path(__file__).parents[1] / "catalog" / "semantic.yaml").read_text())
     return Linker(load_catalog(), sem)
 
@@ -162,7 +174,7 @@ def verify(rec: dict) -> str | None:
 # ---------------------------------------------------------------------------------------------------- sources
 def from_template(tpl: T.T, inst: dict) -> dict:
     kind = tpl.kind
-    rec = {"question": inst["question"], "interpretation": inst["interpretation"], "difficulty": tpl.difficulty,
+    rec = {"literals": inst.get("literals", []), "question": inst["question"], "interpretation": inst["interpretation"], "difficulty": tpl.difficulty,
            "template_family": tpl.family, "source": "negative" if tpl.family.startswith("neg:") else "template",
            "should_abstain": kind == "abstain", "engine": "none", "dialect": "none", "sql": "", "tables": []}
     if kind in ("clarify", "reading"):
@@ -175,6 +187,21 @@ def from_template(tpl: T.T, inst: dict) -> dict:
         rec.update(engine=tpl.engine, dialect=tpl.engine, sql=inst["sql"], tables=sql_tables(inst["sql"], tpl.engine))
     rec["id"] = f"{tpl.family}-{hashlib.sha1(rec['question'].encode()).hexdigest()[:10]}"
     return rec
+
+
+def add_rewordings(recs: list[dict], rewordings: list[dict]) -> list[dict]:
+    """Each rewording becomes a copy of its (already verified) source record with the new question. Unknown sources are skipped."""
+    by_q = {(r["template_family"], r["question"]): r for r in recs if r["source"] != "public"}
+    out = list(recs)
+    for w in rewordings:
+        src = by_q.get((w["template_family"], w["source_question"]))
+        if src is None:
+            continue
+        rec = copy.deepcopy(src)
+        rec.update(question=w["question"], source="reword", reworded_from=src["id"],
+                   id=f"{src['template_family']}-{hashlib.sha1(w['question'].encode()).hexdigest()[:10]}")
+        out.append(rec)
+    return out
 
 
 def expand(pools: dict, counts: dict[str, int], seed: int) -> list[dict]:
@@ -250,10 +277,31 @@ def public_pairs(n: int, seed: int) -> tuple[list[dict], dict]:
 
 
 # ---------------------------------------------------------------------------------------------------- slices
+@contextlib.contextmanager
+def _without_memory(L, question: str):
+    """Leave one out: the memory (nearest-neighbour vote) holds training questions, and a training question must not vote
+    for itself, or its slice would look better than any new question's slice at serving time."""
+    if not hasattr(L, "_mem_rows"):  # question -> memory rows; the memory order is the order of model["memory"]
+        L._mem_rows = {}
+        for i, (q, _) in enumerate(L.model.get("memory", []) if L.model else []):
+            L._mem_rows.setdefault(q, []).append(i)
+    rows = L._mem_rows.get(question)
+    if not rows or len(L.mem_emb) != sum(map(len, L._mem_rows.values())):
+        yield
+        return
+    emb, y = L.mem_emb, L.mem_y
+    L.mem_emb, L.mem_y = np.delete(emb, rows, 0), np.delete(y, rows, 0)
+    try:
+        yield
+    finally:
+        L.mem_emb, L.mem_y = emb, y
+
+
 def attach_slice(rec: dict, raw: bool) -> None:
     """Real linker slice; force gold tables/columns in unless raw; raw + missed gold table -> abstain target."""
     L = get_linker()
-    sl = L.link(rec["question"])
+    with _without_memory(L, rec["question"]):
+        sl = L.link(rec["question"])
     rec["linker_tables"] = [t.name for t in sl.tables]
     rec["slice_raw"] = raw
     need = set(rec["tables"])
@@ -285,24 +333,31 @@ def attach_slice(rec: dict, raw: bool) -> None:
 
 
 # ---------------------------------------------------------------------------------------------------- build
-def build(out: Path, per_family: int = 80, public_n: int = 2250, teacher_path: Path | None = None, seed: int = 7, workers: int = 8) -> dict:
+def build(out: Path, per_family: int = 80, public_n: int = 2250, teacher_path: Path | None = None, seed: int = 7, workers: int = 8,
+          reword_path: Path | None = None, gold_path: Path | None = None, measure: bool = False) -> dict:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("QUERYPAL_AUDIT_PATH", str(out / "audit.db"))
     report: dict = {"filters": Counter()}
+    frozen = None  # the frozen gold records: <out>/gold.jsonl if present, else gold_path (copied into out, bytes unchanged)
+    if not (out / "gold.jsonl").exists() and gold_path and Path(gold_path).exists():
+        shutil.copyfile(gold_path, out / "gold.jsonl")
+    if (out / "gold.jsonl").exists():
+        frozen = [json.loads(x) for x in (out / "gold.jsonl").read_text().splitlines() if x.strip()]
     pools = T.load_pools(lambda e, s: run_sql(e, s).rows, seed)
     gold_fams = {f: k for k, fs in T.GOLD_FAMILIES.items() for f in fs}
 
     # 1. template + negative instances (negatives sized after the answerable count, to about NEG_SHARE)
     pos = [x for x in T.TEMPLATES if not x.family.startswith("neg:")]
     neg = [x for x in T.TEMPLATES if x.family.startswith("neg:")]
-    counts = {x.family: GOLD_PER_FAMILY if x.family in gold_fams else per_family for x in pos}
+    counts = {x.family: (0 if frozen is not None else GOLD_PER_FAMILY) if x.family in gold_fams else per_family for x in pos}
     recs = expand(pools, counts, seed)
+    rewordings = [json.loads(l) for l in Path(reword_path).read_text().splitlines() if l.strip()] if reword_path and Path(reword_path).exists() else []
     teacher = [json.loads(l) for l in Path(teacher_path).read_text().splitlines() if l.strip()] if teacher_path and Path(teacher_path).exists() else []
-    n_pos_train = sum(1 for r in recs if r["template_family"] not in gold_fams) + len(teacher) + public_n
+    n_pos_train = sum(1 for r in recs if r["template_family"] not in gold_fams) + len(teacher) + len(rewordings) + public_n
     neg_train = [x for x in neg if x.family not in gold_fams]
     per_neg = max(2, math.ceil(NEG_SHARE / (1 - NEG_SHARE) * n_pos_train / len(neg_train) * 2.0))  # 2.0: small paraphrase pools lose many to dedupe
-    recs += expand(pools, {x.family: GOLD_PER_FAMILY if x.family in gold_fams else per_neg for x in neg}, seed)
+    recs += expand(pools, {x.family: (0 if frozen is not None else GOLD_PER_FAMILY) if x.family in gold_fams else per_neg for x in neg}, seed)
     for p in teacher:
         recs.append({**p, "id": f"{p['template_family']}-{hashlib.sha1(p['question'].encode()).hexdigest()[:10]}",
                      "dialect": p["engine"], "should_abstain": False, "source": "teacher",
@@ -316,6 +371,8 @@ def build(out: Path, per_family: int = 80, public_n: int = 2250, teacher_path: P
     report["filters"].update(why for why in reasons if why)
     report["filters"]["executed"] = len(todo)
     recs = [r for r in recs if id(r) not in bad]
+    recs = add_rewordings(recs, rewordings)  # after the filters: a rewording inherits a verified source
+    report["rewordings"] = {"file": len(rewordings), "used": sum(r["source"] == "reword" for r in recs)}
 
     # 3. public mix
     pub, report["public"] = public_pairs(public_n, seed)
@@ -332,35 +389,43 @@ def build(out: Path, per_family: int = 80, public_n: int = 2250, teacher_path: P
         kept.append(r)
     recs = kept
 
-    # 5. gold set: whole gold families, round-robin, exact counts
-    by_slice = defaultdict(lambda: defaultdict(list))
-    for r in recs:
-        f = r["template_family"]
-        if f in gold_fams:
-            by_slice[gold_fams[f]][f].append(r)
-        elif f in GOLD_GROUPS:
-            by_slice[r["difficulty"]][f].append(r)
-    gold = []
-    for sl, want in GOLD_COUNTS.items():
-        fams = by_slice[sl]
-        rr = [r for i in range(max((len(v) for v in fams.values()), default=0)) for f in sorted(fams) if i < len(fams[f]) for r in [fams[f][i]]]
-        if len(rr) < want:
-            raise RuntimeError(f"gold slice {sl}: only {len(rr)} items for {want}")
-        for r in rr[:want]:
-            r.update(gold_slice=sl, needs_human_review=True)
-            gold.append(r)
-    gold_ids = {id(r) for r in gold}
+    # 5. gold set: frozen file if there is one (never re-drawn, never rewritten); else a first draw of whole gold families
+    if frozen is not None:
+        gold = frozen
+        gold_q = {norm_q(r["question"]) for r in gold}
+        before = len(recs)
+        recs = [r for r in recs if norm_q(r["question"]) not in gold_q]
+        report["filters"]["gold_overlap"] += before - len(recs)
+    else:
+        by_slice = defaultdict(lambda: defaultdict(list))
+        for r in recs:
+            f = r["template_family"]
+            if f in gold_fams:
+                by_slice[gold_fams[f]][f].append(r)
+            elif f in GOLD_GROUPS:
+                by_slice[r["difficulty"]][f].append(r)
+        gold = []
+        for sl, want in GOLD_COUNTS.items():
+            fams = by_slice[sl]
+            rr = [r for i in range(max((len(v) for v in fams.values()), default=0)) for f in sorted(fams) if i < len(fams[f]) for r in [fams[f][i]]]
+            if len(rr) < want:
+                raise RuntimeError(f"gold slice {sl}: only {len(rr)} items for {want}")
+            for r in rr[:want]:
+                r.update(gold_slice=sl, needs_human_review=True)
+                r.pop("literals", None)
+                gold.append(r)
     excluded = set(gold_fams) | {r["template_family"] for r in gold}
     pool = [r for r in recs if r["template_family"] not in excluded]
 
     # 6. slices from the real linker
-    for r in gold:
-        attach_slice(r, raw=True)
+    if frozen is None:
+        for r in gold:
+            attach_slice(r, raw=True)
     for r in pool:
         if r["source"] != "public":
             raw = r["source"] == "negative" or _hash(r["id"]) % 100 < RAW_SHARE * 100
             attach_slice(r, raw=raw)
-        r.pop("gold_rows", None), r.pop("gold_columns", None)
+        r.pop("gold_rows", None), r.pop("gold_columns", None), r.pop("literals", None)
 
     # 7. split by family
     fams = sorted({r["template_family"] for r in pool})
@@ -380,23 +445,40 @@ def build(out: Path, per_family: int = 80, public_n: int = 2250, teacher_path: P
             ex = [e for e in rng.sample(shots[r["engine"]], min(10, len(shots[r["engine"]]))) if e["template_family"] != r["template_family"]][:k]
             r["slice"]["exemplars"] = [Exemplar(question=e["question"], sql=e["sql"], engine=e["engine"]).model_dump() for e in ex]
 
-    for name, rows in (("train", train), ("val", val), ("gold", gold)):
+    for name, rows in (("train", train), ("val", val)) + ((("gold", gold),) if frozen is None else ()):
         (out / f"{name}.jsonl").write_text("".join(json.dumps(r, default=jsonable) + "\n" for r in rows))
-    write_review_sample(gold, out / "gold_review_sample.md")
-    report.update(summary(train, val, gold))
+    if frozen is None:
+        write_review_sample(gold, out / "gold_review_sample.md")
+    report.update(summary(train, val, gold, measure))
     report["filters"] = dict(report["filters"])
     (out / "report.json").write_text(json.dumps(report, indent=1, default=str))
     return report
 
 
-def summary(train: list, val: list, gold: list) -> dict:
-    c = lambda rows, f: dict(Counter(f(r) for r in rows))
-    ans = [r for r in gold if r["tables"] and r["gold_slice"] not in ("adversarial",)]
-    rec = [len(set(r["tables"]) & set(r["linker_tables"])) / len(r["tables"]) for r in ans]
+def measure_gold(gold: list) -> dict:
+    """READ-ONLY linker measurement on gold with the current linker (never written back): table recall, share with all
+    gold tables found, route accuracy. Items: answerable gold except the adversarial slice. Do not tune on this."""
     from querypal.catalog.route import route
 
-    routed = [r for r in ans if r["engine"] in ("mysql", "postgres", "redshift", "cross_engine")]
-    route_ok = sum(route(SchemaSlice(**r["slice"]), r["question"]) == r["engine"] for r in routed)
+    L = get_linker()
+    ans = [r for r in gold if r["tables"] and r["gold_slice"] not in ("adversarial",)]
+    rec, found, routed_ok, routed = [], 0, 0, 0
+    for r in ans:
+        sl = L.link(r["question"])
+        names = {t.name for t in sl.tables}
+        rec.append(len(set(r["tables"]) & names) / len(r["tables"]))
+        found += set(r["tables"]) <= names
+        if r["engine"] in ("mysql", "postgres", "redshift", "cross_engine"):
+            routed += 1
+            routed_ok += route(sl, r["question"]) == r["engine"]
+    n = max(1, len(ans))
+    return {"items": len(ans), "table_recall": round(sum(rec) / n, 4), "all_tables_found_share": round(found / n, 4),
+            "route_items": routed, "route_correct": routed_ok, "route_accuracy": round(routed_ok / max(1, routed), 4),
+            "linker_weights": str(os.environ.get("QUERYPAL_LINK_WEIGHTS", "querypal/catalog/link_weights.json"))}
+
+
+def summary(train: list, val: list, gold: list, measure: bool = False) -> dict:
+    c = lambda rows, f: dict(Counter(f(r) for r in rows))
     return {
         "counts": {"train": len(train), "val": len(val), "gold": len(gold)},
         "by_source": {s: c(rows, lambda r: r["source"]) for s, rows in (("train", train), ("val", val), ("gold", gold))},
@@ -409,9 +491,7 @@ def summary(train: list, val: list, gold: list) -> dict:
         "families": {"train": len({r["template_family"] for r in train}), "val": len({r["template_family"] for r in val}),
                      "gold": len({r["template_family"] for r in gold})},
         "gold_slices": c(gold, lambda r: r["gold_slice"]),
-        "gold_linker_table_recall": {"items": len(rec), "mean": round(sum(rec) / max(1, len(rec)), 4),
-                                     "full_recall_share": round(sum(x == 1 for x in rec) / max(1, len(rec)), 4)},
-        "gold_route_accuracy_raw_linker": {"items": len(routed), "correct": route_ok},
+        **({"gold_linker": measure_gold(gold)} if measure else {}),  # opt-in: --measure-gold, once, at the end
     }
 
 
@@ -439,8 +519,14 @@ def main(argv=None):
     ap.add_argument("--per-family", type=int, default=80)
     ap.add_argument("--public", type=int, default=2250)
     ap.add_argument("--teacher", default="data/teacher_pairs.jsonl")
+    ap.add_argument("--rewordings", default="data/rewordings.jsonl")
+    ap.add_argument("--gold", default=None, help="frozen gold file (default: <out>/gold.jsonl if it exists)")
+    ap.add_argument("--measure-gold", action="store_true", help="read-only linker numbers on the frozen gold (do this once, never tune on it)")
+    ap.add_argument("--link-weights", default=None, help="linker weights file (default: querypal/catalog/link_weights.json)")
     a = ap.parse_args(argv)
-    rep = build(Path(a.out), a.per_family, a.public, Path(a.teacher))
+    if a.link_weights:
+        os.environ["QUERYPAL_LINK_WEIGHTS"] = str(Path(a.link_weights).resolve())
+    rep = build(Path(a.out), a.per_family, a.public, Path(a.teacher), reword_path=Path(a.rewordings), gold_path=Path(a.gold) if a.gold else None, measure=a.measure_gold)
     print(json.dumps({k: v for k, v in rep.items() if k != "public"} | {"public": rep.get("public")}, indent=1, default=str))
 
 

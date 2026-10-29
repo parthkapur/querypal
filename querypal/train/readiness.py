@@ -88,7 +88,7 @@ def _reexecute(sample: list[dict]) -> list[str]:
     return bad
 
 
-def run(data: Path, tokens: bool = True, seed: int = 0) -> dict:
+def run(data: Path, tokens: bool = True, seed: int = 0, target: int = TARGET) -> dict:
     data = Path(data)
     train, val, gold = _load(data, "train.jsonl"), _load(data, "val.jsonl"), _load(data, "gold.jsonl")
     pairs = train + val
@@ -106,7 +106,7 @@ def run(data: Path, tokens: bool = True, seed: int = 0) -> dict:
     answerable = [r for r in pairs if r["sql"] and not r["should_abstain"]]
     sample = random.Random(seed).sample(answerable, min(EXEC_SAMPLE, len(answerable)))
     exec_bad = _reexecute(sample)
-    res["1_complete"] = {"ok": len(pairs) >= TARGET and not parse_bad and not exec_bad, "pairs": len(pairs), "target": TARGET,
+    res["1_complete"] = {"ok": len(pairs) >= target and not parse_bad and not exec_bad, "pairs": len(pairs), "target": target,
                          "parse_failures": parse_bad[:10], "reexecuted": len(sample), "exec_failures": exec_bad[:10]}
 
     # 2
@@ -147,11 +147,12 @@ def run(data: Path, tokens: bool = True, seed: int = 0) -> dict:
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data")
+    ap.add_argument("--target", type=int, default=TARGET, help="pair count for check 1 (spec 7.3 says 15000; the plan status log says about 8000)")
     a = ap.parse_args(argv)
     import os
 
     os.environ.setdefault("QUERYPAL_AUDIT_PATH", str(Path(a.data) / "audit.db"))
-    res = run(Path(a.data))
+    res = run(Path(a.data), target=a.target)
     (Path(a.data) / "readiness.json").write_text(json.dumps(res, indent=1))
     for k, v in res.items():
         status = "PENDING" if v["ok"] is None else "PASS" if v["ok"] else "FAIL"

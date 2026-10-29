@@ -21,7 +21,8 @@ from pathlib import Path
 
 GEN_MODEL, REVIEW_MODEL = "claude-sonnet-5-5", "claude-opus-5-5"
 # ASSUMPTION (planning prices, may be off): USD per million tokens (input, output).
-PRICES = {"claude-sonnet-5-5": (3.0, 15.0), "claude-opus-5-5": (15.0, 75.0)}
+PRICES = {"claude-sonnet-5-5": (3.0, 15.0), "claude-opus-5-5": (15.0, 75.0),
+          "claude-haiku-5-5": (1.0, 5.0)}  # Haiku 5.5 price is a planning ASSUMPTION (rewordings, reword.py)
 OPUS_MAX_CALLS = int(os.environ.get("TEACHER_OPUS_MAX", "4"))  # Opus reviews only hard disagreements, sparingly
 API_URL = "https://api.anthropic.com/v1/messages"
 
