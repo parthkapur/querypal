@@ -15,7 +15,7 @@ metrics:
     tables: [payments, invoices]
     grain: [day, month, quarter, fiscal_year, organization]
     owner: Finance
-    synonyms: [revenue, sales, turnover, takings, income]
+    synonyms: [revenue, sales, turnover, takings, income, earn, earned, earnings]
   mrr:
     description: Monthly recurring revenue, the sum of mrr of the active contracts (a snapshot, no time range).
     formula: "SUM(contracts.mrr)"
@@ -112,9 +112,9 @@ terms:
     synonyms: [customer segment, customer segments, segment, segments, customer type, org type, organization type]
     definition: >-
       Customer segment = organizations.type (school, university, employer); organizations is the master record.
-      Other segment columns (crm_accounts.segment, plans.segment, fact_attempt.org_type) are copies.
+      Other segment columns (crm_accounts.segment, plans.segment, fact_attempt.org_type) are copies; use the copy when
+      the table already holds one, and join organizations only when it does not.
     tables: [organizations]
-    force: true
   candidate:
     synonyms: [candidate, candidates, applicant, applicants, job seeker, job seekers]
     definition: A candidate is an employer test taker, users.role = 'candidate'. Hiring pipeline data is candidate_funnel.
@@ -132,6 +132,13 @@ terms:
     definition: >-
       A library test has tests.is_library = 1 and tests.organization_id NULL; an organization may use it only through
       a row in content_licenses.
+  screening:
+    synonyms: [screening test, screening tests, screening score, screening scores, screening result, screening results]
+    definition: >-
+      A candidate's screening test, its score and the furthest hiring stage are in candidate_funnel (one row per
+      candidate invite: test_id, score, stage).
+    tables: [candidate_funnel]
+    force: true
   csm:
     synonyms: [csm, customer success manager, customer success managers, account manager]
     definition: The customer success manager of an account is crm_accounts.csm_name.
